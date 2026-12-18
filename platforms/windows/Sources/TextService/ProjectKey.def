@@ -1,6 +1,0 @@
-LIBRARY ProjectKey
-EXPORTS
-  DllGetClassObject PRIVATE
-  DllCanUnloadNow PRIVATE
-  DllRegisterServer PRIVATE
-  DllUnregisterServer PRIVATE

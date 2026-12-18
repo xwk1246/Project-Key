@@ -1,2 +1,0 @@
-// ProjectKeySetup.exe's icon, the one build.ps1 draws for the text service.
-1 ICON "ProjectKey.ico"
