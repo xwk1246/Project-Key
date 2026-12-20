@@ -4,7 +4,7 @@ Priority: optional
 Maintainer: KoukeNeko <noreply@users.noreply.github.com>
 Standards-Version: 4.6.2
 Homepage: https://github.com/KoukeNeko/Project-Key
-Build-Depends: debhelper-compat (= 13), cmake, ninja-build, g++, python3, git, curl, ca-certificates, pkg-config,
+Build-Depends: debhelper-compat (= 13), cmake, ninja-build, g++, python3, xz-utils, pkg-config,
  libfcitx5core-dev, libfcitx5config-dev, libfcitx5utils-dev, fcitx5-modules-dev, libxcb1-dev, libxcb-xkb-dev,
  libcairo2-dev, libpango1.0-dev, libwayland-dev, qt6-base-dev, libadwaita-1-dev, libsoup-3.0-dev, libsecret-1-dev, libssl-dev, libjson-glib-dev
 

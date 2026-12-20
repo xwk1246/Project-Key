@@ -35,6 +35,12 @@ endif()
 find_package(Qt${PROJECTKEY_QT} REQUIRED COMPONENTS Widgets DBus Network)
 message(STATUS "KDE settings window: Qt ${PROJECTKEY_QT}")
 
+# For machines without the internet: the addon and the settings windows never ask GitHub for updates or models.
+option(PROJECTKEY_OFFLINE "Build without update checks and model downloads" ON)
+if(PROJECTKEY_OFFLINE)
+  add_compile_definitions(PROJECTKEY_OFFLINE)
+endif()
+
 set(MCBOPOMOFO "" CACHE PATH "McBopomofo checkout")
 set(CORE "${CMAKE_CURRENT_SOURCE_DIR}/../../core/engine")
 add_subdirectory("${MCBOPOMOFO}/Source/Engine" mcbopomofo EXCLUDE_FROM_ALL)

@@ -1530,6 +1530,9 @@ class Engine : public fcitx::InputMethodEngineV2 {
     }
   }
   void checkForUpdate() {
+#ifdef PROJECTKEY_OFFLINE
+    return;
+#endif
     if (!settings_.flag(Setting::kCheckForUpdates)) return;
     updates_.run([this](const std::string& version) {
       newerRelease_ = version;

@@ -1,6 +1,0 @@
-# Neutral-tone readings the Ministry of Education's concise dictionary gives a character and McBopomofo's data.txt lacks
-# (好哇, 晌午), at data.txt's score for a rare reading. For supplement.py merge.
-ㄉㄜ˙ 底 -6.800000
-ㄏㄨㄛ˙ 午 -6.800000
-ㄨㄚ˙ 哇 -6.800000
-ㄌㄛ˙ 咯 -6.800000

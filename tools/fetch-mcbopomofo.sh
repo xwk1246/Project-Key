@@ -5,6 +5,14 @@
 set -eu
 dir=$1
 commit=$(tr -d '[:space:]' < "$(dirname "$0")/../MCBOPOMOFO_COMMIT")
+vendored=$(dirname "$0")/../vendor/mcbopomofo
+if [ -d "$vendored" ]; then  # in the checkout (tools/vendor.sh): nothing to download
+  [ "$(tr -d '[:space:]' < "$vendored/COMMIT")" = "$commit" ] || { echo "vendor/mcbopomofo is not at MCBOPOMOFO_COMMIT: run tools/vendor.sh" >&2; exit 1; }
+  mkdir -p "$dir"
+  cp -R "$vendored/." "$dir/"
+  [ -f "$dir/Source/Data/associated-phrases-v2.txt" ] || make -C "$dir/Source/Data" data.txt associated-phrases-v2.txt
+  exit 0
+fi
 if [ ! -d "$dir/.git" ]; then
   git init -q "$dir"
   git -C "$dir" remote add origin https://github.com/openvanilla/McBopomofo

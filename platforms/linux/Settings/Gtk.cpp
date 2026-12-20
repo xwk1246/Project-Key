@@ -765,6 +765,11 @@ void FetchUpdateFrom(UpdatePageState* ui, const char* url, bool fallbackToGitHub
 }
 
 void CheckForUpdate(UpdatePageState* ui) {
+#ifdef PROJECTKEY_OFFLINE
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), (Interface::Tr("目前版本 v") + std::string(PROJECTKEY_VERSION)).c_str());
+  adw_action_row_set_subtitle(ui->statusRow, "離線版：不會連線檢查更新");
+  return;
+#endif
   if (ui->checking || ui->updating) return;
   ui->checking = true;
   ClearActions(ui);
@@ -909,6 +914,9 @@ void StartModelsDownload(GtkLabel* label) {
 
 // Offers the newest models release, or an add-on's on its row (Rows.h), as a link that downloads it.
 void CheckForModels(GtkLabel* label) {
+#ifdef PROJECTKEY_OFFLINE
+  return;
+#endif
   g_object_set_data(G_OBJECT(label), "checking", GINT_TO_POINTER(1));
   g_object_set_data(G_OBJECT(label), "models", nullptr);
   static std::vector<GtkLabel*> pending;
@@ -2043,6 +2051,9 @@ void Activate(GtkApplication* app) {
   gtk_widget_set_sensitive(checkForUpdates, available);
   g_signal_connect(checkForUpdates, "notify::active", G_CALLBACK(ToggleChanged), const_cast<char*>(kCheckForUpdatesRow.key));
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(updatePrefs), checkForUpdates);
+#ifdef PROJECTKEY_OFFLINE
+  gtk_widget_set_visible(checkForUpdates, false);
+#endif
   GtkWidget* value = nullptr;
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(updatePrefs), InfoRow("選字模型", &value, Interface::Label(InstalledModelsText()).c_str()));
   gtk_label_set_selectable(GTK_LABEL(value), false);  // it may become a link

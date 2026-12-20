@@ -1,6 +1,6 @@
 #!/bin/sh
 # Removes Project Key as install.sh installed it:
-#   curl -fsSL https://raw.githubusercontent.com/KoukeNeko/Project-Key/main/platforms/linux/uninstall.sh | sh
+#   platforms/linux/uninstall.sh
 # The packages, the apt or dnf repository, and the GNOME extension's place in the enabled list go.
 # Fcitx5 drops Project Key from its input methods by itself once the addon is gone. Kept: the user's
 # words and learned choices, and Fcitx5 as the input method framework, which other input methods

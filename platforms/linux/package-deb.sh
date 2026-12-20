@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds fcitx5-projectkey_<version>_<arch>.deb into platforms/linux/dist/ from this checkout.
-# Needs the Build-Depends in debian/control and dpkg-dev, debhelper; downloads McBopomofo,
-# llama.cpp and the trained models while building.
+# Needs the Build-Depends in debian/control and dpkg-dev, debhelper. McBopomofo and the
+# trained models come from vendor/ (tools/vendor.sh), so it needs no network; built without llama.cpp.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -16,9 +16,7 @@ cd "$work/pk"
 tools/bigram-trainer/fetch-models.sh
 mcb=platforms/linux/build/mcbopomofo
 tools/fetch-mcbopomofo.sh "$mcb"
-# The advanced model's llama.cpp, which debian/rules builds in.
-tools/fetch-llama.sh platforms/linux/build/llama.cpp
-export PROJECTKEY_LLAMA="$PWD/platforms/linux/build/llama.cpp"
+unset PROJECTKEY_LLAMA
 cp -r platforms/linux/debian debian
 chmod +x debian/rules
 printf 'fcitx5-projectkey (%s-1~%s) unstable; urgency=medium\n\n  * Release %s.\n\n -- KoukeNeko <noreply@users.noreply.github.com>  %s\n' "$version" "$codename" "$version" "$(date -R)" > debian/changelog

@@ -627,6 +627,11 @@ void FetchQtUpdate(QtUpdateUI* ui, const char* url, bool fallbackToGitHub) {
 }
 
 void CheckForUpdateQt(QtUpdateUI* ui) {
+#ifdef PROJECTKEY_OFFLINE
+  ui->title->setText(QString(Interface::Tr("目前版本 v")).append("%1").arg(PROJECTKEY_VERSION));
+  ui->subtitle->setText("離線版：不會連線檢查更新");
+  return;
+#endif
   if (ui->checking || ui->updating) return;
   ui->checking = true;
   ClearLayout(ui->actions);
@@ -724,6 +729,9 @@ struct ModelsDownload : QObject {
 // downloads it, or with automatic downloads it at once; hide removal while writing.
 void CheckForModels(QNetworkAccessManager& network, QLabel* label, const AddOn* addOn = nullptr, std::function<void(bool)> showRemove = nullptr,
                     bool automatic = false) {
+#ifdef PROJECTKEY_OFFLINE
+  return;
+#endif
   auto* reply = network.findChild<QNetworkReply*>("projectkey-releases");
   if (!reply || reply->isFinished()) {
     QNetworkRequest request{QUrl(kAllReleases)};
@@ -1801,7 +1809,9 @@ int main(int argc, char** argv) {
     QLabel* prefsHeading = bold("更新設定");
     prefsHeading->setContentsMargins(0, prefsHeading->fontMetrics().height(), 0, 0);
     updatePrefs->addRow(prefsHeading);
+#ifndef PROJECTKEY_OFFLINE
     addToggle(updatePrefs, kCheckForUpdatesRow);
+#endif
     auto* models = new QLabel(QString::fromStdString(Interface::Label(InstalledModelsText())));
     updatePrefs->addRow("選字模型：", models);
     CheckForModels(network, models);

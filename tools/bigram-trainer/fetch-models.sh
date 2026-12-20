@@ -26,6 +26,17 @@ cd "$(dirname "$0")"
 TAG=models-2026-12-18
 URL=https://github.com/KoukeNeko/Project-Key/releases/download/$TAG
 mkdir -p .cache
+vendored=../../vendor/models
+if [ -d "$vendored" ]; then  # in the checkout (tools/vendor.sh), without 日's: nothing to download
+  for file in data.txt bigram.bin chars.bin sentence.bin; do
+    cat "$vendored/$file.xz."* | xz -dc > ".cache/$file"
+  done
+  cp "$vendored/models-version.txt" .cache/
+  [ "$(cat .cache/models-version.txt)" = "${TAG#models-}" ] || { echo "vendor/models is not $TAG: run tools/vendor.sh" >&2; exit 1; }
+  cd .cache
+  sha256sum -c ../models.sha256
+  exit 0
+fi
 for file in data.txt bigram.bin chars.bin sentence.bin; do  # sentence.bin: tools/lm-trainer
   curl -fsSL --retry 3 -o ".cache/$file" "$URL/$file"
 done

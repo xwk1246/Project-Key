@@ -1,8 +1,0 @@
-# Supplementary lowercase everyday English words not in SCOWL size 60 (#58).
-# Merged into core/data/english-words.txt by tools/english-words/build-english-words.py.
-americano
-glamping
-ramen
-ribeye
-vlog
-wordle

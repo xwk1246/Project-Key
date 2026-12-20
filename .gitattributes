@@ -12,3 +12,5 @@ platforms/linux/arch/PKGBUILD text eol=lf
 # a CR from a Windows checkout would end up in what is typed, and the installer ships these files.
 core/data/**/*.txt text eol=lf
 core/data/**/*.tsv text eol=lf
+# Kept byte for byte as downloaded (tools/vendor.sh).
+vendor/** -text
