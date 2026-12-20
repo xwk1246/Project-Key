@@ -6,14 +6,14 @@ Standards-Version: 4.6.2
 Homepage: https://github.com/KoukeNeko/Project-Key
 Build-Depends: debhelper-compat (= 13), cmake, ninja-build, g++, python3, git, curl, ca-certificates, pkg-config,
  libfcitx5core-dev, libfcitx5config-dev, libfcitx5utils-dev, fcitx5-modules-dev, libxcb1-dev, libxcb-xkb-dev,
- libcairo2-dev, libpango1.0-dev, libwayland-dev, qt6-base-dev, libadwaita-1-dev, libsoup-3.0-dev, libjson-glib-dev
+ libcairo2-dev, libpango1.0-dev, libwayland-dev, qt6-base-dev, libadwaita-1-dev, libsoup-3.0-dev, libsecret-1-dev, libssl-dev, libjson-glib-dev
 
 Package: fcitx5-projectkey
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}, fcitx5, fcitx5-projectkey-data (= ${data:Version})
 # The emoji and OpenCC's table moved here from a data package of the same version, which keeps listing them.
 Replaces: fcitx5-projectkey-data
-Recommends: fonts-noto-cjk
+Recommends: fonts-noto-cjk, libnotify-bin, gnome-keyring
 Description: Zhuyin input method for Fcitx5
  Project Key, a Zhuyin (Bopomofo) input method with sentence prediction,
  for Fcitx5 on GNOME, KDE and other desktops.

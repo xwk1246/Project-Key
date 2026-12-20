@@ -1,6 +1,6 @@
 # Third-Party Notices and Attribution
 
-Project Key 本體以 **MIT License**（`SPDX: MIT`）授權發布，詳見 [`LICENSE`](LICENSE)（`Copyright (c) 2026 Project Key contributors`）。
+Project Key 本體以 **MIT + NO CLAUDE License（MITNC-1.0）**（`SPDX: LicenseRef-MITNC-1.0`）授權發布，詳見 [`LICENSE`](LICENSE)（`Copyright (c) 2026 Project Key contributors`）。
 
 本文件依「散布與授權邊界」區分下列四類第三方軟體與資料來源，並提供對應之版本識別、著作權聲明、SPDX 授權識別碼及條文檢附位置：
 
@@ -139,7 +139,7 @@ SOFTWARE.
 
 ## 二、獨立授權之執行期資料檔與語言／語音模型
 
-本節所列檔案均為**獨立之執行期資料或模型權重檔**，與 Project Key 主程式（`MIT`）分開授權。發行版建置時由 [`tools/bigram-trainer/fetch-models.sh`](tools/bigram-trainer/fetch-models.sh) 自 GitHub 發行版下載、以 [`tools/bigram-trainer/models.sha256`](tools/bigram-trainer/models.sha256) 核對雜湊值，並與 [`tools/bigram-trainer/MODELS-NOTICE.txt`](tools/bigram-trainer/MODELS-NOTICE.txt) 及 [`tools/bigram-trainer/LICENSE-LGPL-2.1.txt`](tools/bigram-trainer/LICENSE-LGPL-2.1.txt) 一同安裝於執行目錄。
+本節所列檔案均為**獨立之執行期資料或模型權重檔**，與 Project Key 主程式（`LicenseRef-MITNC-1.0`）分開授權。發行版建置時由 [`tools/bigram-trainer/fetch-models.sh`](tools/bigram-trainer/fetch-models.sh) 自 GitHub 發行版下載、以 [`tools/bigram-trainer/models.sha256`](tools/bigram-trainer/models.sha256) 核對雜湊值，並與 [`tools/bigram-trainer/MODELS-NOTICE.txt`](tools/bigram-trainer/MODELS-NOTICE.txt) 及 [`tools/bigram-trainer/LICENSE-LGPL-2.1.txt`](tools/bigram-trainer/LICENSE-LGPL-2.1.txt) 一同安裝於執行目錄。
 
 > **可替換性與授權邊界說明**：使用者可隨時自由替換或刪除以下任何檔案，無須重新編譯或重新連結主程式（符合 `LGPL-2.1-or-later` 之可替換性要求，亦不將 `CC-BY-SA-4.0` 資料授權擴及至主程式程式碼）。未提供時，引擎自動回退至 McBopomofo 基礎詞庫與基礎排序；未提供 `sentence.bin` 時，引擎略過整句候選重排。
 
@@ -179,7 +179,7 @@ SOFTWARE.
 | **字幕語料**（僅 `sentence.bin`） | OPUS OpenSubtitles v2018 繁體中文（`zh_tw`） | <https://opus.nlpl.eu/legacy/OpenSubtitles-v2018.php>，字幕取自 <http://www.opensubtitles.org/> | OPUS 未標示授權；依其要求附上來源連結並引用 P. Lison and J. Tiedemann, 2016, *OpenSubtitles2016: Extracting Large Parallel Corpora from Movie and TV Subtitles*, LREC 2016 | 口語對白，僅保留以常用字為主的句子 |
 | **例句語料**（僅 `sentence.bin`） | Tatoeba 繁體中文華語例句（`cmn_sentences` 匯出檔） | <https://tatoeba.org> | `CC-BY-2.0-FR` | Tatoeba 貢獻者；日常例句 |
 | **聊天訊息**（僅 `sentence.bin`） | g0v Slack `#rand0m` 頻道 | <https://g0v-slack-archive.g0v.ronny.tw/index/channel/CGU1SLHNH> | `CC0-1.0`（頻道說明） | 標註不釋出的訊息不採用 |
-| **程式產生**（僅 `sentence.bin`） | [`tools/lm-trainer/colloquial.py`](tools/lm-trainer/colloquial.py) 寫出的句子 | 本專案 | `MIT` | 的／得／地、在／再等功能詞的口語句型 |
+| **程式產生**（僅 `sentence.bin`） | [`tools/lm-trainer/colloquial.py`](tools/lm-trainer/colloquial.py) 寫出的句子 | 本專案 | `LicenseRef-MITNC-1.0` | 的／得／地、在／再等功能詞的口語句型 |
 | **Hugging Face 模型（評分）**（僅 `sentence.bin`） | `google/gemma-4-E4B`（Gemma 4 E4B，Google DeepMind） | <https://huggingface.co/google/gemma-4-E4B> | `Apache-2.0`（依模型說明，<https://ai.google.dev/gemma/docs/gemma_4_license>） | 只為候選句評分，作為最後微調目標的一部分；未使用其寫出的文字訓練，模型本身不隨附 |
 
 ### 2.3 選用本機語音辨識模型（`speech.gguf`、`speech-encoder.gguf`）

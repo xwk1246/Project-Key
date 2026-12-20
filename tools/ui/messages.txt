@@ -69,6 +69,10 @@ Caps Lock 切換英文|Switch to English with Caps Lock|Caps Lock で英語に�
 日文傳統變換|Traditional conversion|従来の変換
 切換語言|Switch languages|言語切り替え
 單按 Shift 切換語言|Tap Shift to switch languages|Shift で言語を切り替え
+切換語言的 Shift|Shift key for switching|切り替えに使う Shift
+左右皆可|Either|左右どちらでも
+左 Shift|Left Shift|左 Shift
+右 Shift|Right Shift|右 Shift
 繁簡切換|Chinese script|繁体字・簡体字
 快捷鍵切換繁簡|Switch scripts with a shortcut|ショートカットで字体を切り替え
 繁簡切換鍵|Script shortcut|字体切り替えキー
@@ -150,6 +154,7 @@ Space 選字　　Enter 送出　　單按 Shift 切換語言|Space: choose    E
 ㄨㄇ 成「我們」|Type ㄨㄇ for 我們|ㄨㄇ で「我們」を入力
 ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出|Include similar sounds such as ㄓ/ㄗ and ㄣ/ㄥ|ㄓ/ㄗ、ㄣ/ㄥ などの類似音も表示します
 中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub|Type English and mixed terms such as USB線, CP值 and GitHub in Chinese mode|中国語モードで英語や USB線、CP值、GitHub などを入力できます
+中英間加空格|Space between Chinese and English|中英文の間にスペース
 關閉後，切換語言時會略過英文|Skip English when disabled|オフの場合は英語をスキップします
 切換英文與上次使用的語言。關閉 Shift 切換時可輪流切換所有語言|Switch between English and the previous language. Cycle through all languages if Shift switching is off.|英語と前の言語を切り替えます。Shift 切り替えがオフの場合は全言語を順番に切り替えます
 開頭可當注音時，「up next」列在「next」前|Rank “up next” before “next” when the first letters also match Zhuyin.|先頭が注音としても読める場合に「next」より「up next」を優先します
@@ -160,6 +165,7 @@ Space 選字　　Enter 送出　　單按 Shift 切換語言|Space: choose    E
 繁體中文與簡體中文都啟用時可用|Requires both Traditional and Simplified Chinese.|繁体字と簡体字の両方を有効にしてください
 全形時英數與符號打成全形|Use full-width letters, numbers and symbols.|英数字と記号を全角で入力します
 中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形|Hold this key for full-width punctuation. With Ctrl selected, Shift produces half-width punctuation.|このキーで全角の句読点を入力します。Ctrl 選択時は Shift で半角になります
+半形標點|Half-width punctuation|半角の句読点
 用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」|Type ji3 in English and press Tab for 我, or kitte for 切手 with Japanese enabled.|英語で ji3 と入力し Tab で「我」に変換。日本語が有効なら kitte で「切手」に変換します
 中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選|Press Tab to convert hello to English in Chinese or Romaji mode. Zhuyin is also offered.|中国語・ローマ字モードで hello を Tab で英語に変換。注音も候補に表示します
 按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音|Hold to speak and release to insert. Double-tap for continuous recording.|押しながら話し、離すと入力します。連続録音は二度押しします
@@ -279,6 +285,7 @@ JIS かな（d：し）|JIS kana (d → し)|JIS かな（d → し）
 好|OK|OK
 重試|Retry|再試行
 無法開啟|Couldn’t open|開けません
+儲存|Save|保存
 無法儲存|Couldn’t save|保存できません
 Fcitx5 沒有回應，設定沒有改變。|Fcitx5 didn’t respond. Settings are unchanged.|Fcitx5 が応答しないため、設定は変更されませんでした。
 找不到資料夾|Folder not found|フォルダが見つかりません
@@ -292,11 +299,13 @@ Fcitx5 沒有回應，設定沒有改變。|Fcitx5 didn’t respond. Settings ar
 僅在本機產生。分享前請確認內容。|Generated locally. Review before sharing.|端末内で生成されます。共有前に内容を確認してください。
 無法複製|Copy failed|コピーできませんでした
 版本|Version|バージョン
+隱私權政策|Privacy Policy|プライバシーポリシー
 授權|License|ライセンス
 引擎與詞庫|Engine and dictionaries|エンジンと辞書
 貢獻者|Contributors|貢献者
 程式碼貢獻|Code contributions|コードの貢献
 問題回報與建議|Bug reports and feedback|不具合報告とご意見
+額外協助|Additional help|特別協力
 讀不到設定：Fcitx5 沒有在執行，或沒有安裝 Project Key。|Settings unavailable. Start Fcitx5 or install Project Key.|設定を読み込めません。Fcitx5 を起動するか、Project Key をインストールしてください。
 歡迎視窗|Welcome window|ようこそ画面
 大小|Size|サイズ
@@ -307,6 +316,7 @@ Fcitx5 沒有回應，設定沒有改變。|Fcitx5 didn’t respond. Settings ar
 快速加入|Quick add|すばやく追加
 要求權限…|Request access…|アクセスを要求…
 輔助使用權限|Accessibility access|アクセシビリティの許可
+麥克風|Microphone|マイク
 已授權|Allowed|許可済み
 未授權|Not allowed|未許可
 請先切換至 Project Key|Switch to Project Key first|先に Project Key に切り替えてください
@@ -314,6 +324,7 @@ Fcitx5 沒有回應，設定沒有改變。|Fcitx5 didn’t respond. Settings ar
 在系統層級攔截 ⇥，避免轉換或送出時同時觸發 App 的 Tab 動作；需授予「輔助使用」權限|Intercept Tab during conversion or commit so the app doesn’t also respond. Requires Accessibility access.|変換や確定時にアプリ側の Tab 操作を防ぎます。アクセシビリティの許可が必要です。
 僅在有組字或出現 ⇥ 轉換提示時攔截 ⇥，一般按 ⇥ 不受影響|Only intercept Tab during composition or when a conversion hint appears.|入力中または変換のヒントが表示されたときだけ Tab を処理します。
 無法加入，請到「設定 > 時間與語言 > 語言與地區」新增鍵盤|Couldn’t add the keyboard. Go to Settings > Time & language > Language & region.|キーボードを追加できませんでした。「設定」>「時刻と言語」>「言語と地域」で追加してください。
+無法加入，請到「設定 > 時間與語言 > 語言」新增鍵盤|Couldn’t add the keyboard. Go to Settings > Time & Language > Language.|キーボードを追加できませんでした。「設定」>「時刻と言語」>「言語」で追加してください。
 未安裝|Not installed|未インストール
 已安裝|Installed|インストール済み
 下載未完成|Incomplete download|ダウンロード未完了
@@ -374,6 +385,7 @@ Fcitx5 沒有回應，設定沒有改變。|Fcitx5 didn’t respond. Settings ar
 暫不支援|Not supported yet|現在未対応
 約 1 GB|About 1 GB|約 1 GB
 OpenFormosa 開發，聽得懂臺灣國語；約 1.5 GB|Developed by OpenFormosa for Taiwanese Mandarin. About 1.5 GB.|OpenFormosa が開発した台湾華語対応モデル。約 1.5 GB。
+Acrylic 透出後方視窗|Acrylic shows windows behind the panel.|Acrylic は背後のウィンドウを透かします。
 Acrylic 透出後方視窗；Mica 與 Mica Alt 帶入桌布色調|Acrylic shows windows behind the panel. Mica and Mica Alt use wallpaper colors.|Acrylic は背後のウィンドウを透かし、Mica と Mica Alt は壁紙の色を反映します。
 與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體|When both scripts are enabled, Simplified is the default. Use the menu or shortcut to switch back.|両方を有効にすると簡体字が既定になります。メニューやショートカットで繁体字に戻せます。
 按 ~ 開啟；關閉時直接打出～|Press ~ to open. When off, type ～ directly.|~ で開きます。オフの場合は ～ を入力します。
@@ -391,6 +403,9 @@ Acrylic 透出後方視窗；Mica 與 Mica Alt 帶入桌布色調|Acrylic shows 
 1 億次|100 million|1 億回
 ⇪ 切換英文|Switch to English with ⇪|⇪ で英語に切り替え
 單按 ⇧ 切換語言|Tap ⇧ to switch languages|⇧ で言語を切り替え
+切換語言的 ⇧|⇧ key for switching|切り替えに使う ⇧
+左 ⇧|Left ⇧|左 ⇧
+右 ⇧|Right ⇧|右 ⇧
 跨語言轉換（⇥）|Language conversion (⇥)|言語変換（⇥）
 切換英文與上次使用的語言。關閉 ⇧ 切換時可輪流切換所有語言|Switch between English and the previous language. Cycle through all languages if ⇧ switching is off.|英語と前の言語を切り替えます。⇧ 切り替えがオフの場合は全言語を順番に切り替えます
 多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換|Use Romaji, Zhuyin or kana to enter Japanese. Press ⇥ to correct the input mode.|ローマ字、注音、かなで日本語を入力。入力モードを間違えたら ⇥ で変換します
@@ -460,3 +475,10 @@ macOS 27.3 不支援直接拖進清單；請先在系統設定按「+」，再�
 沒有紀錄|No history|履歴はありません
 無法刪除|Couldn't delete|削除できません
 無法讀取紀錄|Couldn't read history|履歴を読み込めません
+無法讀取檔案。請確認存取權限，關閉占用檔案的程式後重試。|Couldn’t read the file. Check permissions, close any app using it, and retry.|ファイルを読み込めません。アクセス権を確認し、使用中のアプリを閉じて再試行してください。
+無法解密，原檔已保留。請使用原電腦的 Windows 帳戶，或從備份還原。|Couldn’t decrypt the file. The original is intact. Use the original Windows account on the same PC or restore a backup.|復号できません。元のファイルは保持されています。元の PC と Windows アカウントを使用するか、バックアップから復元してください。
+檔案格式異常，原檔已保留。請確認版本或從備份還原。|Unrecognized file format. The original is intact. Check the version or restore a backup.|ファイル形式を認識できません。元のファイルは保持されています。バージョンを確認するか、バックアップから復元してください。
+加密轉換失敗，原檔仍為明文。請確認寫入權限及磁碟空間後重試。|Encryption failed. The original is still in plain text. Check write permissions and free disk space, then retry.|暗号化に失敗し、元のファイルは平文のままです。書き込み権限とディスクの空き容量を確認して再試行してください。
+變更尚未儲存。請確認寫入權限及磁碟空間後重試。|Changes haven’t been saved. Check write permissions and free disk space, then retry.|変更を保存できません。書き込み権限とディスクの空き容量を確認して再試行してください。
+詞庫已在其他視窗或輸入法中更新。請先複製變更，再重新開啟詞庫。|The dictionary changed elsewhere. Copy your edits before reopening it.|辞書が別の場所で更新されました。変更内容をコピーしてから辞書を開き直してください。
+無法解密，原檔已保留。請解鎖原帳戶的鑰匙圈，或從備份還原。|Couldn’t decrypt the file. The original is intact. Unlock the original account’s keyring or restore a backup.|復号できません。元のファイルは保持されています。元のアカウントのキーリングを解除するか、バックアップから復元してください。

@@ -26,6 +26,7 @@ TARGETS = {
     "linux/Settings/Rows.h": "const bool %s = %s;",
     "macos/Sources/SettingsForm.swift": "private var %s: Bool { %s }",
     "windows/Settings/MainWindow.xaml.cs": "bool %s = %s;",
+    "windows/Settings10/Main.cpp": "bool %s = %s;",
 }
 
 
@@ -85,16 +86,17 @@ def engine_defaults(win32=True):
 
 
 def check_windows_defaults():
-    source = (ROOT / "platforms/windows/Settings/MainWindow.xaml.cs").read_text()
     defaults = engine_defaults(win32=True)
-    wrong = []
-    for name, fallback in re.findall(r'Bind\(\w+, "(\w+)"(?:, (true|false|-?\d+))?', source):
-        value = {"": 1, "true": 1, "false": 0}.get(fallback)
-        value = int(fallback) if value is None else value
-        if name in defaults and defaults[name] is not None and defaults[name] != value:
-            wrong.append(f"{name}: {value}, the engine's {defaults[name]}")
-    if wrong:
-        raise SystemExit("MainWindow.xaml.cs defaults differ from core/engine/common/Settings.cpp:\n  " + "\n  ".join(wrong))
+    for window in ("Settings/MainWindow.xaml.cs", "Settings10/Main.cpp"):  # Windows 11's and Windows 10's
+        source = (ROOT / "platforms/windows" / window).read_text()
+        wrong = []
+        for name, fallback in re.findall(r'Bind\(\w+, L?"(\w+)"(?:, (true|false|-?\d+))?', source):
+            value = {"": 1, "true": 1, "false": 0}.get(fallback)
+            value = int(fallback) if value is None else value
+            if name in defaults and defaults[name] is not None and defaults[name] != value:
+                wrong.append(f"{name}: {value}, the engine's {defaults[name]}")
+        if wrong:
+            raise SystemExit(f"{window} defaults differ from core/engine/common/Settings.cpp:\n  " + "\n  ".join(wrong))
 
 
 def check_ios_defaults():

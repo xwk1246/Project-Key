@@ -63,14 +63,13 @@ class Bigram {
 
  private:
   std::string_view word(uint32_t id) const;
-  // The slot of slots_ with word's id, or the empty one it would take.
-  size_t slotOf(std::string_view word) const;
+  uint32_t tag(size_t hash) const;
 
   McBopomofo::MemoryMappedFile file_;
   FileReads reads_;
-  // The words stay in the mapped file as well: where each id's is, and a hash table of ids + 1
-  // (0: empty, linear probing). A map of strings took 8 MB for the 120,000 words; these take 1.5.
-  std::vector<uint32_t> offsets_, slots_;
+  // The words stay in the mapped file. Each hash bucket is a contiguous
+  // slice of tagged ids in entries_, with no empty slots between words.
+  std::vector<uint32_t> offsets_, buckets_, entries_;
   Table pairs_, triples_;
 };
 

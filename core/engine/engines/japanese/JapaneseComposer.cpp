@@ -10,6 +10,7 @@
 #include <string_view>
 #include <unordered_set>
 
+#include "common/FileReads.h"
 #include "common/Utf8.h"
 #include "model/SingleKanji.h"
 #include "model/InputMacro.h"
@@ -986,7 +987,7 @@ void JapaneseComposer::setSentenceModel(std::shared_ptr<const SentenceModel> sen
 }
 
 void JapaneseComposer::walk() {
-  if (lm_) lm_->releasePages();
+  if (lm_ && !FileReads::kComposersKeepPages) lm_->releasePages();
   segments_.clear();
   segmentWords_.clear();
   if (grid_.length() == 0) return;

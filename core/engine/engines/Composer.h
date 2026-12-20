@@ -81,6 +81,9 @@ class Composer final : public IComposer {
   bool hasPunctuation(char key, bool control = false) const override {
     return impl_->hasPunctuation(key, control);
   }
+  std::string punctuationReading(char key, bool control = false) const override {
+    return impl_->punctuationReading(key, control);
+  }
   bool insertSymbols(const std::string& reading, const std::string& letters = "") override {
     return impl_->insertSymbols(reading, letters);
   }
@@ -108,6 +111,7 @@ class Composer final : public IComposer {
   void setOpenWord(bool openWord) override { impl_->setOpenWord(openWord); }
   bool refinePending() const override { return impl_->refinePending(); }
   bool refine() override { return impl_->refine(); }
+  RefineJob refineJob() override { return impl_->refineJob(); }
   void setUserChoices(std::shared_ptr<UserChoices> userChoices) override {
     impl_->setUserChoices(std::move(userChoices));
   }

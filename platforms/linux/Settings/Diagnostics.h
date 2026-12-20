@@ -31,9 +31,9 @@ std::string Diagnostics(bool gtk, bool available, Lookup lookup) {
   // New settings require explicit review before appearing in a report.
   static constexpr std::string_view fields[] = {
       "TraditionalChinese", "KeyboardLayout", "Simplified", "SimplifiedKeyboardLayout", "BoBan", "OmitTones",
-      "DigitPicks", "CompositionLimit", "ShuangpinKeys", "Abbreviated", "FuzzySounds", "MixedInput", "EnglishMode",
+      "DigitPicks", "CompositionLimit", "ShuangpinKeys", "Abbreviated", "FuzzySounds", "MixedInput", "CjkSpacing", "EnglishMode",
       "CapsLockToggle", "EnglishPhraseFirst", "Japanese", "JapanesePrivate", "JapaneseTraditional", "ModePerApp",
-      "ShowModeOnFocus", "Juche", "ShiftToggle", "SimplifiedToggle", "FullWidthToggle", "ControlPunctuation",
+      "ShowModeOnFocus", "Juche", "ShiftToggle", "ShiftSide", "SimplifiedToggle", "FullWidthToggle", "ControlPunctuation", "HalfWidthPunctuation",
       "EmojiList", "EnglishToZhuyin", "ZhuyinToEnglish", "TabSwitchesMode", "Dictation", "SpeechModel",
       "CandidatePosition", "NextDoubtful", "AssociatedPhrases", "SelectionKeys", "KeypadPicks", "WheelScroll",
       "SpaceAction", "ReturnAction", "AddWordCursor", "TypingCandidates", "Vertical", "GridColumns", "RowWidth",

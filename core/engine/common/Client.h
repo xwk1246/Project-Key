@@ -37,6 +37,7 @@ struct PanelContent {
   bool excluding = false;       // the selection is drawn in Colors::kDanger: Delete again excludes it
   bool vertical = false;        // Setting::kVertical: the one row shown stands as a column, a candidate per line
   bool transient = false;       // hint auto-fades like the badge (kBadgeFadeInMs / kBadgeHoldMs / kBadgeFadeOutMs)
+  bool operator==(const PanelContent&) const = default;
 };
 
 // What dictation (Setting::kDictation) shows in the badge's place under the caret, which stays

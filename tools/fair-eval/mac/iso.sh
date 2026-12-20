@@ -56,7 +56,7 @@ esac; }
 
 # Preferences domain reachable from outside the sandbox; empty when there is none.
 domain_of() { case $1 in
-  projectkey) echo org.projectkey.inputmethod.ProjectKey ;;
+  projectkey) echo org.projectkey.SharedSettings ;;
   zingime) echo tw.zingime.inputmethod.ZingIME ;;
   vchewing) echo org.atelierInmu.inputmethod.vChewing ;;
   mcbopomofo|plainbopomofo) echo org.openvanilla.inputmethod.McBopomofo ;;
@@ -87,7 +87,8 @@ esac; }
 
 # The settings a run needs on top of the defaults: learning off, update checks and nags off.
 apply_settings() { local d; d=$(domain_of "$1"); case $1 in
-  projectkey) defaults write "$d" RememberChoices -bool NO ;;
+  projectkey) defaults write "$d" MigratedInputMethodDefaults -bool YES
+              defaults write "$d" RememberChoices -bool NO ;;
   vchewing) defaults write "$d" FetchSuggestionsFromPerceptionOverrideModel -bool NO
             defaults write "$d" UserPhrasesDatabaseBypassed -bool YES
             defaults write "$d" CheckUpdateAutomatically -bool NO ;;

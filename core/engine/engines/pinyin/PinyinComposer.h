@@ -44,6 +44,7 @@ class PinyinComposer final : public IComposer {
   KeyResult completeWithFirstTone() override;
   bool insertPunctuation(char key, bool control = false) override;
   bool hasPunctuation(char key, bool control = false) const override { return !punctuationReading(key, control).empty(); }
+  std::string punctuationReading(char key, bool control = false) const override;
   bool insertSymbols(const std::string& reading, const std::string& letters = "") override;
   bool insertLiteral(const std::string& text) override;
   bool backspace() override;
@@ -143,7 +144,6 @@ class PinyinComposer final : public IComposer {
     std::vector<HarvestedSpan> spans;
   };
 
-  std::string punctuationReading(char key, bool control) const;
   bool isLockedAtom(size_t atomPos) const;
   const Lock* lockContaining(size_t atomPos) const;
   const Lock* lockEndingAt(size_t atomPos) const;
@@ -184,7 +184,7 @@ class PinyinComposer final : public IComposer {
   std::vector<SyllableSpan> syllables_;
   std::vector<Segment> segments_;
   std::vector<std::pair<size_t, size_t>> segmentAtomSpans_;
-  std::vector<std::vector<std::string>> segmentWords_;
+  mutable std::vector<std::vector<std::string>> segmentWords_;
   std::vector<SentenceAlternative> sentenceAlternatives_;
   std::vector<RunInfo> runs_;
   size_t cursor_ = 0;

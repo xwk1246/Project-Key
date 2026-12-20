@@ -10,6 +10,7 @@
 #include <unordered_set>
 
 #include "model/Lexicon.h"
+#include "common/FileReads.h"
 #include "common/Utf8.h"
 
 #ifdef __GLIBC__
@@ -647,10 +648,12 @@ void PinyinComposer::clear() {
   runs_.clear();
   cursor_ = 0;
   recentSinglePicks_.clear();
-  if (bigram_) bigram_->releasePages();
-  if (chars_) chars_->releasePages();
-  if (sentences_) sentences_->releasePages();
-  if (lm_) lm_->releasePages();
+  if (!FileReads::kComposersKeepPages) {
+    if (bigram_) bigram_->releasePages();
+    if (chars_) chars_->releasePages();
+    if (sentences_) sentences_->releasePages();
+    if (lm_) lm_->releasePages();
+  }
   FileReads::DropCache();
   decoder_.clearMemory();
 #ifdef __GLIBC__
@@ -669,7 +672,7 @@ std::string PinyinComposer::text() const {
 // MARK: Decoding (Syllable DAG -> Word Lattice -> Shared LatticeDecoder)
 
 void PinyinComposer::walk() {
-  if (lm_) lm_->releasePages();
+  if (lm_ && !FileReads::kComposersKeepPages) lm_->releasePages();
   syllables_.clear();
   segments_.clear();
   segmentAtomSpans_.clear();
@@ -987,6 +990,7 @@ std::vector<PinyinComposer::CandidateInfo> PinyinComposer::gatherCandidates(cons
   const std::vector<std::string>* contextOrder = nullptr;
   for (size_t i = 0; i < segments_.size(); i++) {
     if (segments_[i].start == segment.start && segments_[i].length == segment.length && i < segmentWords_.size()) {
+      decoder_.rankSegmentFollowing(i, segmentWords_[i]);
       contextOrder = &segmentWords_[i];
       break;
     }

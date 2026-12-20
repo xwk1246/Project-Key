@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -88,6 +89,24 @@ def fetch_completed_issue_reporters() -> list[dict]:
     return [users[login] for login in sorted(users, key=lambda l: (-counts[l], l.lower()))]
 
 
+def release_credits() -> dict[str, list[dict]]:
+    """Include credited authors missing from GitHub and reporters of still-open issues."""
+    groups = {"程式碼貢獻": "code", "功能建議與問題回報": "issue", "額外協助": "extra"}
+    credits = {role: [] for role in groups.values()}
+    notes = Path(__file__).resolve().parents[1] / "distribution" / "release-notes"
+    for path in sorted(notes.glob("v*.md")):
+        role = None
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("#"):
+                role = groups.get(line[4:].split(" · ")[0]) if line.startswith("### ") else None
+            match = re.match(r"^- @([A-Za-z0-9-]{1,39})(?: |$)", line)
+            if role and match:
+                login = match.group(1)
+                credits[role].append({"type": "User", "login": login,
+                                      "avatar_url": f"https://github.com/{login}.png"})
+    return credits
+
+
 def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     tsv_path = OUT_DIR / "people.tsv"
@@ -96,20 +115,27 @@ def main() -> int:
     try:
         contributors = fetch_json(f"https://api.github.com/repos/{REPO}/contributors?per_page=100")
     except Exception as exc:
-        print(f"warning: could not fetch contributors from GitHub ({exc}); keeping existing list", file=sys.stderr)
-        return 0
+        print(f"warning: could not fetch contributors from GitHub ({exc}); using release credits and existing list", file=sys.stderr)
+        contributors = []
 
     if not isinstance(contributors, list):
         return 0
 
     people: list[tuple[dict, str]] = [(p, "code") for p in contributors]
+    credits = release_credits()
+    credited_issues = {p["login"].lower() for p in credits["issue"]}
+    extra_logins = {p["login"].lower() for p in credits["extra"]}
+    for role in ("code", "extra"):
+        people.extend((p, role) for p in credits[role])
     try:
         people.extend((p, "issue") for p in fetch_completed_issue_reporters())
     except Exception as exc:
-        print(f"warning: could not fetch completed issue reporters ({exc}); using code contributors only", file=sys.stderr)
+        print(f"warning: could not fetch completed issue reporters ({exc}); keeping existing and credited reporters", file=sys.stderr)
 
+    people.extend((p, "issue") for p in credits["issue"])
     rows: list[str] = []
     seen_logins: set[str] = set()
+    seen_issues: set[str] = set()
 
     for person, role in people:
         if not isinstance(person, dict) or person.get("type") != "User":
@@ -118,17 +144,24 @@ def main() -> int:
         avatar_url = (person.get("avatar_url") or "").strip()
         if not login or not avatar_url or "/" in login or ".." in login:
             continue
-        if login.lower() in seen_logins:
+        if role != "extra" and login.lower() in extra_logins:
+            continue
+        if role == "issue":
+            if login.lower() in seen_issues:
+                continue
+            seen_issues.add(login.lower())
+        if login.lower() in seen_logins and not (role == "issue" and login.lower() in credited_issues):
             continue
         seen_logins.add(login.lower())
 
         display_name = existing_names.get(login, "")
-        if not display_name:
+        if not display_name or avatar_url.startswith("https://github.com/"):
             try:
                 profile = fetch_json(f"https://api.github.com/users/{login}")
-                display_name = (profile.get("name") or "").strip() if isinstance(profile, dict) else ""
+                avatar_url = profile.get("avatar_url") or avatar_url
+                display_name = display_name or (profile.get("name") or "").strip()
             except Exception:
-                display_name = ""
+                pass
         if not display_name:
             display_name = login
         display_name = display_name.replace("\t", " ").replace("\n", " ").strip()
@@ -154,6 +187,11 @@ def main() -> int:
 
         rows.append(f"{filename}\t{display_name}\t{role}")
 
+    # Keep the checked-in snapshot when an API returns a partial list.
+    if tsv_path.is_file():
+        for row in tsv_path.read_text(encoding="utf-8").splitlines():
+            if row and Path(row.split("\t")[0]).stem.lower() not in seen_logins:
+                rows.append(row)
     if rows:
         tsv_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
         print(f"updated {tsv_path} ({len(rows)} contributors)")

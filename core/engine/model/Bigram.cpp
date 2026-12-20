@@ -28,7 +28,8 @@ uint64_t KeyAt(const char* record) {
 
 bool Bigram::load(const std::string& path) {
   offsets_.clear();
-  slots_.clear();
+  buckets_.clear();
+  entries_.clear();
   pairs_ = triples_ = {};
   // The pair and triple tables stay in the mapped file: the system can drop those pages
   // under memory pressure, which an iOS keyboard needs.
@@ -58,7 +59,8 @@ bool Bigram::load(const std::string& path) {
   };
   auto fail = [&] {
     offsets_.clear();
-    slots_.clear();
+    buckets_.clear();
+    entries_.clear();
     pairs_ = {};
     file_.close();
     reads_.close();
@@ -76,10 +78,19 @@ bool Bigram::load(const std::string& path) {
     if (!take(&length, sizeof length) || static_cast<size_t>(end - at) < length) return fail();
     at += length;
   }
-  slots_.assign(std::bit_ceil(offsets_.size() * 2 + 1), 0);  // at most half full
-  for (uint32_t id = 0; id < offsets_.size(); id++) {
-    uint32_t& slot = slots_[slotOf(word(id))];
-    if (!slot) slot = id + 1;  // a repeated word keeps its first id
+  // Counting sort by hash bucket, with no temporary copy of the ids.
+  // Fill backwards to preserve the first id of a duplicate word.
+  const size_t count = std::bit_ceil(offsets_.size() / 8 + 1);
+  buckets_.assign(count + 1, 0);
+  entries_.resize(offsets_.size());
+  for (uint32_t id = 0; id < wordCount; ++id) {
+    ++buckets_[std::hash<std::string_view>{}(word(id)) & (count - 1)];
+  }
+  for (size_t i = 1; i <= count; ++i) buckets_[i] += buckets_[i - 1];
+  for (uint32_t id = wordCount; id > 0;) {
+    --id;
+    const size_t hash = std::hash<std::string_view>{}(word(id));
+    entries_[--buckets_[hash & (count - 1)]] = id | tag(hash);
   }
   if (!table(pairs_)) return fail();
   if (!table(triples_)) triples_ = {};  // a bigram-only model
@@ -121,16 +132,22 @@ std::string_view Bigram::word(uint32_t id) const {
   return {at + sizeof length, length};
 }
 
-size_t Bigram::slotOf(std::string_view word) const {
-  size_t mask = slots_.size() - 1, slot = std::hash<std::string_view>()(word) & mask;
-  while (slots_[slot] && this->word(slots_[slot] - 1) != word) slot = (slot + 1) & mask;
-  return slot;
+uint32_t Bigram::tag(size_t hash) const {
+  // Skip unrelated words without touching their mapped pages. Large models
+  // need all 32 id bits and still work without the hash shortcut.
+  return offsets_.size() <= (1u << 24) ? static_cast<uint32_t>(hash) & 0xff000000u : 0;
 }
 
-std::optional<uint32_t> Bigram::id(const std::string& word) const {
-  uint32_t slot = slots_.empty() ? 0 : slots_[slotOf(word)];
-  if (!slot) return std::nullopt;
-  return slot - 1;
+std::optional<uint32_t> Bigram::id(const std::string& value) const {
+  if (buckets_.empty()) return std::nullopt;
+  const size_t hash = std::hash<std::string_view>{}(value);
+  const size_t bucket = hash & (buckets_.size() - 2);
+  const uint32_t fingerprint = tag(hash);
+  for (uint32_t i = buckets_[bucket]; i < buckets_[bucket + 1]; ++i) {
+    const uint32_t id = entries_[i] ^ fingerprint;
+    if (id < offsets_.size() && word(id) == value) return id;
+  }
+  return std::nullopt;
 }
 
 namespace {
@@ -139,8 +156,7 @@ std::optional<double> Find(const Bigram::Table& table, uint64_t key) {
   size_t group = std::upper_bound(table.groups.begin(), table.groups.end(), key) - table.groups.begin();
   if (group == 0) return std::nullopt;
   size_t first = (group - 1) * Bigram::kGroup, count = std::min(Bigram::kGroup, table.count - first);
-  char buffer[Bigram::kGroup * sizeof(Bigram::Pair)];
-  const char* records = table.reads->at(table.data + first * sizeof(Bigram::Pair), count * sizeof(Bigram::Pair), buffer);
+  const char* records = table.reads->view(table.data + first * sizeof(Bigram::Pair), count * sizeof(Bigram::Pair));
   size_t low = 0, high = count;
   while (low < high) {
     size_t middle = low + (high - low) / 2;

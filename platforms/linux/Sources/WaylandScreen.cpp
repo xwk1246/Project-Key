@@ -595,6 +595,11 @@ const zwp_input_popup_surface_v2_listener WaylandWindow::kPopupListener = {
           // preedit text. Its app-relative caret can change even though the
           // popup-relative offset stays the same. Re-map the stack once per
           // new origin, without treating app coordinates as drawing offsets.
+          // A valid app-relative update can end an empty-caret interval
+          // even when we already know the compositor positions the popup.
+          const bool known = y != 0 || height != 0;
+          const bool visibilityChanged = known != window->screen_.caretKnown_;
+          window->screen_.caretKnown_ = known;
           bool follow = false;
           if (!inPopup) {
             const std::pair<int, int> origin{x, y};
@@ -602,18 +607,16 @@ const zwp_input_popup_surface_v2_listener WaylandWindow::kPopupListener = {
                      window->appCaret_ != origin;
             window->appCaret_ = origin;
             if (window->screen_.popupCoords_) {
-              if (follow) window->moved_();
+              if (follow || (visibilityChanged && window->mapped)) window->moved_();
               return;
             }
           }
           bool above = aboveInPopup;
           int caretHeight = inPopup || window->screen_.placesBelow_ ? 0 : height;
-          bool known = y != 0 || height != 0;
           if (!follow && above == window->above_ && caretHeight == window->screen_.caretHeight_ &&
-              known == window->screen_.caretKnown_) {
+              !visibilityChanged) {
             return;
           }
-          window->screen_.caretKnown_ = known;
           window->above_ = above;
           window->screen_.caretHeight_ = caretHeight;
           if (window->mapped) window->moved_();
@@ -778,7 +781,7 @@ void WaylandWindow::release() {
 // bottom, above it it ends at the caret's top.
 cairo_t* WaylandWindow::beginPaint() {
   if (!mapped || !surface_) return nullptr;
-  if (needsCaret && !screen_.caretKnown_) {
+  if (popup_ && needsCaret && !screen_.caretKnown_) {
     if (surfaceHeight_) {  // hidden until the caret arrives, which places it again (moved_)
       wl_surface_attach(surface_, nullptr, 0, 0);
       wl_surface_commit(surface_);

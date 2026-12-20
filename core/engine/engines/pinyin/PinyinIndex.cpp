@@ -499,59 +499,28 @@ std::shared_ptr<TonelessIndex> TonelessIndex::Build(const Lexicon& lexicon) {
   SyllableId sids[kMaxWordSyllables];
   uint8_t tones[kMaxWordSyllables];
 
-  // 1. Scan data.txt mmap, releasing pages every 1 MiB so data.txt does not stay resident.
-  if (lexicon.file_.data() && lexicon.file_.length() > 0) {
-    std::string_view content(lexicon.file_.data(), lexicon.file_.length());
-    size_t pos = 0;
-#if defined(__linux__) || defined(__APPLE__)
-    size_t released = 0;
-#endif
-    while (pos < content.size()) {
-#if defined(__linux__) || defined(__APPLE__)
-      constexpr size_t kChunk = 1 << 20;
-      if (pos - released >= kChunk) {
-        lexicon.pages_.release(released, kChunk);
-        released += kChunk;
-      }
-#endif
-      size_t lineStart = pos;
-      size_t eol = content.find('\n', pos);
-      std::string_view line = content.substr(pos, eol == std::string_view::npos ? std::string_view::npos : eol - pos);
-      pos = eol == std::string_view::npos ? content.size() : eol + 1;
-      if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
-      if (line.empty() || line[0] == '#' || line[0] == '_') continue;
-      size_t sp1 = line.find(' ');
-      if (sp1 == std::string_view::npos) continue;
-      size_t sp2 = line.find(' ', sp1 + 1);
-      if (sp2 == std::string_view::npos) continue;
-      std::string_view reading = line.substr(0, sp1);
-      std::string_view word = line.substr(sp1 + 1, sp2 - sp1 - 1);
-      std::string_view scoreStr = line.substr(sp2 + 1);
-      if (reading.empty() || word.empty() || scoreStr.empty() || scoreStr.size() >= 32) continue;
-      if (word == reading) continue;  // skip lone Bopomofo symbols listing themselves
-      if (!excluded.empty() && excluded.count(std::string(reading) + '\t' + std::string(word))) continue;
-
-      size_t count = parseReadingIds(reading, sids, tones);
-      if (count == 0) continue;
-
-      char scoreBuf[32];
-      std::memcpy(scoreBuf, scoreStr.data(), scoreStr.size());
-      scoreBuf[scoreStr.size()] = '\0';
-      float score = static_cast<float>(std::strtod(scoreBuf, nullptr));
-      if (!std::isfinite(score)) continue;
-      if (IsOutsideBig5Character(word)) score -= static_cast<float>(kOutsideBig5Penalty);  // as Lexicon::getUnigrams
-
-      uint32_t cur = 0;
-      for (size_t i = 0; i < count; i++) cur = findOrAddChild(cur, sids[i]);
-      Posting p;
-      p.lineOffset = static_cast<uint32_t>(lineStart);
-      p.score = score;
-      p.packedTones = PackTones(tones, count);
-      if (word.starts_with(kMacroPrefix)) p.flags |= kFlagMacro;
-      buildNodes[cur].postings.push_back(p);
-    }
-    lexicon.releasePages();
-  }
+  // 1. Keep binary reading and word IDs in each posting, or a legacy
+  // line offset for an uncompiled dictionary.
+  lexicon.scanDictionary([&](std::string_view reading, std::string_view word, double rawScore,
+                             uint32_t source, uint32_t wordId) {
+    if (word == reading) return;
+    if (!excluded.empty() && excluded.count(std::string(reading) + '\t' + std::string(word))) return;
+    size_t count = parseReadingIds(reading, sids, tones);
+    if (count == 0) return;
+    float score = static_cast<float>(rawScore);
+    if (!std::isfinite(score)) return;
+    if (IsOutsideBig5Character(word)) score -= static_cast<float>(kOutsideBig5Penalty);
+    uint32_t cur = 0;
+    for (size_t i = 0; i < count; i++) cur = findOrAddChild(cur, sids[i]);
+    Posting p;
+    p.lineOffset = source;
+    p.extraIndex = wordId;
+    p.score = score;
+    p.packedTones = PackTones(tones, count);
+    if (word.starts_with(kMacroPrefix)) p.flags |= kFlagMacro;
+    buildNodes[cur].postings.push_back(p);
+  });
+  lexicon.releasePages();
 
   // 2. Overlay user phrases (score 0.0, kFlagUser so they win over dictionary entries).
   if (!lexicon.userPhrasesText_.empty()) {
@@ -685,6 +654,12 @@ bool TonelessIndex::decodePosting(const Posting& p, const Lexicon& lexicon, std:
     wordOut = e.word;
     rawOut = e.rawValue;
     return true;
+  }
+  if (p.extraIndex != UINT32_MAX) {
+    if (!lexicon.flat_.decodeReading(p.lineOffset, readingOut)) return false;
+    rawOut.assign(lexicon.flat_.word(p.extraIndex));
+    wordOut = (p.flags & kFlagMacro) ? ConvertMacro(rawOut) : rawOut;
+    return !rawOut.empty();
   }
   if (!lexicon.file_.data() || p.lineOffset >= lexicon.file_.length()) return false;
   const char* base = lexicon.file_.data() + p.lineOffset;

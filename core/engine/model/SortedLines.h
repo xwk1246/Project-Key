@@ -88,8 +88,8 @@ class SortedLines {
 
   const FileReads* reads_ = nullptr;
   const char *begin_ = nullptr, *end_ = nullptr;
-  std::vector<uint32_t> starts_;   // where each block starts, from begin_
-  std::vector<uint32_t> keyEnds_;  // where each block's first key ends in keys_
+  std::vector<size_t> starts_;   // where each block starts, from begin_
+  std::vector<size_t> keyEnds_;  // where each block's first key ends in keys_
   std::string keys_;             // each block's first line, through its first tab
 };
 

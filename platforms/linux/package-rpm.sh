@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds fcitx5-projectkey-<version>-1.<dist>.<arch>.rpm into platforms/linux/dist/ from this checkout.
-# Needs rpm-build and the BuildRequires in rpm/fcitx5-projectkey.spec (Fedora); downloads
+# Needs rpm-build and the BuildRequires in rpm/fcitx5-projectkey.spec (Fedora or openSUSE); downloads
 # McBopomofo, llama.cpp and the trained models while building.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)

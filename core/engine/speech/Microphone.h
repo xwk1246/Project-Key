@@ -5,6 +5,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace ProjectKey {
@@ -16,9 +17,13 @@ class Microphone {
   Microphone(const Microphone&) = delete;
   Microphone& operator=(const Microphone&) = delete;
 
-  // Starts recording mono samples at sampleRate, dropping any earlier recording; false when there
-  // is no microphone or it cannot be opened (or, on macOS, the user has not allowed it).
-  bool start(int sampleRate);
+  // The names of the microphones the system offers, without its loopbacks of what plays, for choosing
+  // one to start with.
+  static std::vector<std::string> Names();
+  // Starts recording mono samples at sampleRate from the microphone of that name, or the system's
+  // default when it is empty or not among Names, dropping any earlier recording; false when there is
+  // no microphone or it cannot be opened (or, on macOS, the user has not allowed it).
+  bool start(int sampleRate, const std::string& name = {});
   // Stops and returns what was recorded, at most kDictationLimit (Controller.h) and without the
   // silence at either end (TrimSilence); empty when it was not recording or nothing was said.
   std::vector<float> stop();

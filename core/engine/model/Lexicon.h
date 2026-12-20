@@ -2,7 +2,10 @@
 // emoji lists, polyphone reading priors, page release, and lazy Pinyin toneless index.
 #pragma once
 
+#include <atomic>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -13,6 +16,7 @@
 #include "McBopomofoLM.h"
 #include "MemoryMappedFile.h"
 #include "model/JapaneseContext.h"
+#include "model/FlatLexicon.h"
 #include "model/JapaneseNames.h"
 #include "ParselessPhraseDB.h"
 #include "engines/pinyin/Reading.h"
@@ -25,6 +29,7 @@ class Lexicon : public McBopomofo::McBopomofoLM {
  public:
   // With McBopomofo's input macros (InputMacro.h) as the local date and time they stand for.
   Lexicon();
+  bool hasFlatLexicon() const { return flat_.loaded(); }
   // Hides McBopomofoLM's own, which loads only the exact lookups.
   void loadLanguageModel(const char* path);
   // The user's own words, one "word reading" line each (小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ), '#' starting a
@@ -46,6 +51,9 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   // The "reading word score" rows whose reading starts with `prefix`, then the user's
   // readings that do, each a row of the reading alone.
   std::vector<std::string_view> rowsStartingWith(const std::string& prefix) const;
+  std::vector<std::string> matchingReadings(const std::string& prefix, size_t length) const;
+  // Single-syllable reading keys in dictionary order, followed by user keys.
+  std::vector<std::string_view> singleReadingsStartingWith(const std::string& prefix) const;
   // Whether `value` is one of the user's own words (loadUserPhrases) for the exact `reading`.
   bool isUserPhrase(const std::string& reading, const std::string& value);
   // Log10 reading-prior penalty (<= 0) for a single-character polyphone secondary reading,
@@ -74,7 +82,12 @@ class Lexicon : public McBopomofo::McBopomofoLM {
 
  private:
   friend class TonelessIndex;
+  // Binary records supply reading/word IDs. Legacy records supply a line
+  // offset and UINT32_MAX. Both views are borrowed for one callback only.
+  using VisitEntry = std::function<void(std::string_view, std::string_view, double, uint32_t, uint32_t)>;
+  void scanDictionary(const VisitEntry& visit) const;
   void ensureReadingPriors() const;
+  void buildReadingPriors() const;
   struct EmojiEntry {
     uint32_t keyOff = 0;
     uint32_t keyLen = 0;
@@ -90,6 +103,7 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   }
   const EmojiEntry* findEmoji(std::string_view reading) const;
 
+  FlatLexicon flat_;
   McBopomofo::MemoryMappedFile file_;
   FileReads pages_;
   std::unique_ptr<McBopomofo::ParselessPhraseDB> rows_;
@@ -103,8 +117,10 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   JapaneseNames names_;
   JapaneseContext japaneseContext_;
   bool japanese_ = false;
-  bool juche_ = false;
-  mutable bool readingPriorsBuilt_ = false;
+  std::atomic<bool> juche_{false};
+  // The decoder reads the priors on the main thread and in a background rerank at once (LatticeDecoder::decode).
+  mutable std::unique_ptr<std::once_flag> readingPriorsOnce_ = std::make_unique<std::once_flag>();
+  mutable std::vector<std::string> singleReadings_;  // distinct one-syllable keys, in dictionary order
   mutable std::string priorSyllablePool_;
   mutable std::vector<uint32_t> priorSyllableOffsets_;  // sorted syllables: [offsets[i], offsets[i+1])
   mutable std::vector<PackedPrior> readingPriors_;      // sorted by (key & kPriorKeyMask)

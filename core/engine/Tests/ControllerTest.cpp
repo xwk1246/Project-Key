@@ -5,16 +5,21 @@
 #include "SentenceModelFile.h"
 #include "TestDirectory.h"
 #include <algorithm>
+#include <atomic>
 #include <cassert>
+#include <chrono>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <map>
 #include <exception>
+#include <random>
 #include <set>
 #include <sstream>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -33,6 +38,7 @@
 #include "engines/japanese/JapaneseComposer.h"
 #include "Mandarin/Mandarin.h"
 #include "controller/LearningStore.h"
+#include "controller/Typing.h"
 #include "model/LearningRecords.h"
 #include "common/PhraseFile.h"
 #include "common/Utf8.h"
@@ -43,7 +49,9 @@
 #include "model/Models.h"
 #include "common/PanelMetrics.h"
 #include "common/TypingStats.h"
+#include "common/PhraseFile.h"
 #include "common/Update.h"
+#include "DesktopKeyboard.h"
 
 using namespace ProjectKey;
 
@@ -67,8 +75,7 @@ class MemorySettings : public Settings {
 };
 
 std::string ReadFileText(const std::string& path) {
-  std::ifstream in(path);
-  return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  return ReadWholeFile(path);
 }
 
 class FakeClient : public Client {
@@ -91,6 +98,7 @@ class FakeClient : public Client {
       before.resize(before.size() - composition.replaceBefore);
       committed = ProjectKey::ToUtf8(before);
     }
+    draws++;
     marked = composition.text;
     caret = composition.caret;
     panelCaret = composition.panelCaret();
@@ -99,7 +107,9 @@ class FakeClient : public Client {
     typedCaret = composition.typedCaret;
     sentence = composition.sentence;
   }
+  int draws = 0;  // of the composition and the panel
   void showPanel(const PanelContent& content) override {
+    draws++;
     panel = content;
     panelVisible = true;
   }
@@ -229,7 +239,7 @@ int main(int argc, char** argv) {
     auto choices = std::make_shared<UserChoices>();
     std::string path = (TestRoot() / "throttle.txt").string();
     steady_clock::time_point saved;
-    std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>> known;
+    std::optional<FileVersion> known;
     bool dirty = true;
     auto start = steady_clock::time_point{} + seconds(1);
     SaveLearning(choices, path, dirty, saved, false, known, start);
@@ -246,6 +256,13 @@ int main(int argc, char** argv) {
     known.reset();  // another file's
     SaveLearning(choices, TestRoot().string(), dirty, saved, true, known, start + seconds(7));
     assert(dirty);
+    // A save that keeps both the time and the length still reads as a change.
+    auto before = FileStamp(path);
+    auto written = std::filesystem::last_write_time(path);
+    std::string same = (std::ostringstream() << std::ifstream(path, std::ios::binary).rdbuf()).str();
+    assert(SavePrivateFile(path, [&](std::ostream& out) { out << same; }));
+    std::filesystem::last_write_time(path, written);
+    assert(before && FileStamp(path) != before);
     assert(AppendLine(path, "longword\n"));
     assert(!RemoveLastLine(path, "word\n"));
     assert(RemoveLastLine(path, "longword\n"));
@@ -361,6 +378,11 @@ int main(int argc, char** argv) {
   assert(InputMenu(false, false, false, "", false).front().command == MenuCommand::kSettings);
   assert(titles(InputMenu(false, false, false, "", true)) == "全形||設定…|編輯自訂詞…|編輯排除詞…|");
   assert(titles(InputMenu(true, true, true, "1.2.3", true)) == "✓簡體中文|✓全形||更新到 1.2.3|設定…|編輯自訂詞…|編輯排除詞…|");
+  const std::string keyboard = kOnScreenKeyboardInMenu ? "螢幕鍵盤|" : "";
+  assert(titles(InputMenu(false, false, false, "", false, true, false)) ==
+         keyboard + (kOnScreenKeyboardInMenu ? "|" : "") + "設定…|編輯自訂詞…|編輯排除詞…|");
+  assert(titles(InputMenu(true, true, true, "1.2.3", true, true, true)) ==
+         "✓簡體中文|✓全形|" + (kOnScreenKeyboardInMenu ? "✓" + keyboard : "") + "|更新到 1.2.3|設定…|編輯自訂詞…|編輯排除詞…|");
 
   // 語音模型 台灣黑熊 without it downloaded becomes the Qwen3-ASR downloaded, as an install from before 台灣黑熊 has.
   {
@@ -605,6 +627,21 @@ int main(int argc, char** argv) {
     assert(client.panelVisible && client.panel.selectedRow == 0);
     assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
     assert(client.marked.empty() && !client.panelVisible);
+
+    // In ㄅ半, keypad selection still wins, but the host types other keypad characters.
+    isolated.appTypesUnhandledKeys = true;
+    for (auto key : {"0", "+", "1"}) {
+      Type(controller, "su3");
+      assert(client.panelVisible);
+      assert(controller.handleKey(Special(Key::kRight)) && client.panel.selection == 1);
+      auto event = Press(key);
+      event.numpad = true;
+      bool selects = key[0] == '1';
+      auto expected = client.committed + client.panel.rows[0][selects ? 0 : 1];
+      assert(controller.handleKey(event) == selects);
+      assert(client.committed == expected && client.marked.empty() && !client.panelVisible);
+    }
+    isolated.appTypesUnhandledKeys = false;
 
     // The next syllable accepts the highlighted word and keeps its own first key.
     for (int vertical : {0, 1}) {
@@ -1005,6 +1042,25 @@ int main(int argc, char** argv) {
     bool handled = controller.handleKey(Shifted(mark));
     assert(client.marked.empty() && HasSuffix(client.committed, handled ? word + mark : word));
   }
+  // #73 半形標點: a mark with a half-width form goes into the composition as it, for Ctrl's punctuation and
+  // Shift's; one without stays as it is, and the composition goes on after them.
+  settings.set(Setting::kHalfWidthPunctuation, 1);
+  {
+    Type(controller, "rup ");
+    std::string word = client.marked;
+    assert(controller.handleKey(control(",")) && controller.handleKey(control(".")) && controller.handleKey(control("'")));
+    assert(HasSuffix(client.marked, ",.、"));
+    settings.set(Setting::kControlPunctuation, 0);
+    assert(controller.handleKey(Shifted("<")) && controller.handleKey(Shifted(">")) && controller.handleKey(Press("=")) &&
+           controller.handleKey(Shifted("(")) && controller.handleKey(Shifted(")")) && controller.handleKey(Press("[")));
+    assert(HasSuffix(client.marked, ",.、,.=()「"));
+    Type(controller, "su3");
+    assert(client.marked.size() > word.size() + 12 && !HasSuffix(client.marked, "「"));
+    assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(client.committed.find(word + ",.、,.=()「") != std::string::npos && client.marked.empty());
+    settings.set(Setting::kControlPunctuation, 1);
+  }
+  settings.remove(Setting::kHalfWidthPunctuation);
 
   auto sameAsShift = [&](auto setup, bool keepComposing = false) {
     settings.set(Setting::kControlPunctuation, 0);
@@ -1152,6 +1208,55 @@ int main(int argc, char** argv) {
   }
   settings.remove(Setting::kKeyboardLayout);
 
+  // Every syllable in the dictionary, typed with each Zhuyin layout's own keys (Space for the first tone), becomes
+  // one of its characters. In 許氏 and 倚天 26 鍵 a key alone reads as its other symbol (m is ㄢ, not ㄇ; e is ㄧ,
+  // not ㄝ), so those syllables cannot be typed there.
+  {
+    using Formosa::Mandarin::BopomofoKeyboardLayout;
+    using Formosa::Mandarin::BopomofoSyllable;
+    std::set<std::string> syllables;
+    std::ifstream data(argv[1]);
+    for (std::string line; std::getline(data, line);) {
+      std::string reading = line.substr(0, line.find(' '));
+      BopomofoSyllable syllable = BopomofoSyllable::FromComposedString(reading);
+      // Not a tone mark alone (ˇ is in the dictionary as itself).
+      if (reading.find('-') == std::string::npos && syllable.composedString() == reading &&
+          (syllable.hasConsonant() || syllable.hasMiddleVowel() || syllable.hasVowel())) {
+        syllables.insert(reading);
+      }
+    }
+    assert(syllables.size() > 1000);
+    const std::set<std::string> loneKeys26[] = {
+        {"ㄇ", "ㄋ", "ㄌ", "ㄍ", "ㄎ", "ㄏ", "ㄐ", "ㄑ", "ㄒ", "ㄝ", "ㄝˋ", "ㄟ", "ㄟˋ", "ㄥ"},  // 許氏
+        {"ㄆ", "ㄇ", "ㄊ", "ㄋ", "ㄌ", "ㄏ", "ㄐ", "ㄑ", "ㄒ", "ㄝ", "ㄝˋ", "ㄟ", "ㄟˋ"},        // 倚天 26 鍵
+    };
+    const std::pair<int, const BopomofoKeyboardLayout*> layouts[] = {
+        {0, BopomofoKeyboardLayout::StandardLayout()}, {1, BopomofoKeyboardLayout::ETenLayout()},
+        {2, BopomofoKeyboardLayout::HsuLayout()},      {3, BopomofoKeyboardLayout::ETen26Layout()},
+        {4, BopomofoKeyboardLayout::IBMLayout()}};
+    MemorySettings settings;
+    Environment isolated;
+    isolated.lm = env.lm;
+    isolated.settings = &settings;
+    isolated.userModel = ProjectKey::NewUserModel();
+    isolated.columnsSpannedBy = Span;
+    FakeClient client;
+    Controller controller(isolated, client);
+    for (const auto& [value, layout] : layouts) {
+      settings.set(Setting::kKeyboardLayout, value);
+      for (const std::string& reading : syllables) {
+        if ((value == 2 || value == 3) && loneKeys26[value - 2].count(reading)) continue;
+        BopomofoSyllable syllable = BopomofoSyllable::FromComposedString(reading);
+        Type(controller, layout->keySequenceFromSyllable(syllable) + (syllable.hasToneMarker() ? "" : " "));
+        auto unigrams = env.lm->getUnigrams(reading);
+        bool typed = std::any_of(unigrams.begin(), unigrams.end(), [&](const auto& u) { return u.value() == client.marked; });
+        if (!typed) std::fprintf(stderr, "layout %d: %s typed %s\n", value, reading.c_str(), client.marked.c_str());
+        assert(typed);
+        EscapeAll(controller, client);
+      }
+    }
+  }
+
   // Other shortcuts, unmapped Ctrl+Shift+<, and Ctrl+Alt / Ctrl+Win chords commit and pass through.
   KeyEvent ctrlAltComma = control(",");
   ctrlAltComma.alt = true;
@@ -1227,6 +1332,34 @@ int main(int argc, char** argv) {
   controller.handleShift(true);
   controller.reset();
   controller.handleShift(false);
+  assert(!controller.englishMode());
+
+  // #73: with the right Shift chosen, the left is only a Shift, as in a game that uses it; a Shift a
+  // platform cannot tell the side of still switches.
+  settings.set(Setting::kShiftSide, static_cast<int>(ShiftKey::kRight));
+  controller.handleShift(true, ShiftKey::kLeft);
+  controller.handleShift(false, ShiftKey::kLeft);
+  assert(!controller.englishMode());
+  controller.handleShift(true, ShiftKey::kRight);
+  controller.handleShift(false, ShiftKey::kRight);
+  assert(controller.englishMode());
+  // The left pressed while the right is held ends the tap.
+  controller.handleShift(true, ShiftKey::kRight);
+  controller.handleShift(true, ShiftKey::kLeft);
+  controller.handleShift(false, ShiftKey::kLeft);
+  controller.handleShift(false, ShiftKey::kRight);
+  assert(controller.englishMode());
+  TapShift(controller);
+  assert(!controller.englishMode());
+  settings.set(Setting::kShiftSide, static_cast<int>(ShiftKey::kLeft));
+  controller.handleShift(true, ShiftKey::kRight);
+  controller.handleShift(false, ShiftKey::kRight);
+  assert(!controller.englishMode());
+  controller.handleShift(true, ShiftKey::kLeft);
+  controller.handleShift(false, ShiftKey::kLeft);
+  assert(controller.englishMode());
+  TapShift(controller);
+  settings.remove(Setting::kShiftSide);
   assert(!controller.englishMode());
 
   // With each app's own mode, a focus brings back what its app left: 英 in one, 中 and full-width in
@@ -1606,6 +1739,26 @@ int main(int argc, char** argv) {
   TapShift(controller);
   assert(!controller.englishMode());
 
+  // A word forgotten while the English goes on is gone from what Tab makes of the keys before it.
+  {
+    MemorySettings settings;
+    Environment learning;
+    learning.lm = env.lm;
+    learning.settings = &settings;
+    learning.userModel = ProjectKey::NewUserModel();
+    learning.userChoices = std::make_shared<UserChoices>();
+    learning.personal = std::make_shared<PersonalModel>();
+    learning.isEnglish = env.isEnglish;
+    learning.columnsSpannedBy = Span;
+    FakeClient client;
+    Controller controller(learning, client);
+    assert(learning.userChoices->learnNewWord("ㄨㄟˊ-ㄐㄧ", "圍機"));
+    Type(controller, "jo6ru hello");
+    assert(learning.userChoices->forget("ㄨㄟˊ-ㄐㄧ", "圍機"));
+    assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(HasSuffix(client.committed, "hello") && !Contains(client.committed, "圍機"));
+  }
+
   // Off by default, Caps Lock leaves 中/英 alone.
   controller.handleCapsLock();
   assert(!controller.englishMode());
@@ -1905,10 +2058,9 @@ int main(int argc, char** argv) {
       ClearChoices(env);  // the word, not the choice remembered, now comes first
       assert(typed("kanji") == word);
       assert(!std::filesystem::exists(env.userPhrasesPath));  // the Mandarin file is not written
-      std::ifstream added(dir / "japanese-phrases.txt");
+      std::istringstream added(ReadWholeFile(Utf8(dir / "japanese-phrases.txt")));
       std::string line;
       assert(std::getline(added, line) && line == word + " か-ん-じ");
-      added.close();
       // Edited elsewhere (the settings' 編輯…), the file is read again at the next composition.
       std::ofstream(dir / "japanese-phrases.txt") << "カン字 か-ん-じ\n";
       assert(typed("kanji") == "カン字");
@@ -2110,6 +2262,9 @@ int main(int argc, char** argv) {
   assert(client.indicator == "Ａ半" && ProjectKey::ModeGlyphOf(client.indicator)->glyph == "A");
   controller.handleCapsLock(false);
   assert(client.indicator == "ａ半" && ProjectKey::ModeGlyphOf(client.indicator)->glyph == "a");
+  // #88: half-width English passes the entire word through to the application.
+  for (char c : std::string("hello-world")) assert(!controller.handleKey(Press(std::string(1, c))));
+  assert(!controller.isComposing());
   // When Caps Lock is repurposed as the 中/英 switch, letters stay lowercase so English mode shows ａ even with capsLock on.
   settings.set(Setting::kCapsLockToggle, 1);
   controller.setCapsLock(true);
@@ -2967,6 +3122,19 @@ int main(int argc, char** argv) {
     EscapeAll(controller, client);
     settings.remove(Setting::kKeyboardLayout);
   }
+  // 許氏 keys that read otherwise alone (n ㄣ, e ㄧ, g ㄜ, m ㄢ) join the syllable they spell in order
+  // with the keys before them, with 簡拼 or without (#70).
+  for (int on : {0, 1}) {
+    settings.set(Setting::kAbbreviated, on);
+    Type(controller, "e03rm,6su3");  // 感覺你 in 大千
+    std::string text = client.marked;
+    EscapeAll(controller, client);
+    settings.set(Setting::kKeyboardLayout, 2);
+    Type(controller, "gmfjuednef");
+    assert(client.marked == text);
+    EscapeAll(controller, client);
+    settings.remove(Setting::kKeyboardLayout);
+  }
   settings.set(Setting::kAbbreviated, abbreviated);
 
   // 漢語拼音: letters then a tone digit, and the layout's punctuation (, for ，). In English mode
@@ -3393,6 +3561,16 @@ int main(int argc, char** argv) {
       assert(app.committed == sent && app.marked.empty());
     }
   }
+  // 中英間加空格 (#74): a space between Han and ASCII letters or digits, once; URLs and e-mail addresses untouched.
+  assert(CjkSpaced("這台iPhone很好用") == "這台 iPhone 很好用");
+  assert(CjkSpaced("支援ARM64架構") == "支援 ARM64 架構");
+  assert(CjkSpaced("第3版，使用v1.2.3") == "第 3 版，使用 v1.2.3");
+  assert(CjkSpaced("請看example.com.tw說明") == "請看 example.com.tw 說明");
+  assert(CjkSpaced("我用 GitHub。") == "我用 GitHub。" && CjkSpaced(CjkSpaced("CP值")) == "CP 值");
+  assert(CjkSpaced("https://example.com/中文2") == "https://example.com/中文2" && CjkSpaced("寄到a@b.tw給我") == "寄到a@b.tw給我");
+  assert(CjkSpaced("ＧＰＵ很快") == "ＧＰＵ很快");  // full-width letters are not ASCII
+  assert(CjkSpaced("CP值", "這台iPhone的") == " CP 值" && CjkSpaced("。", "的") == "。" && CjkSpaced("很好", "ok，") == "很好");
+
   // #40 over hundreds of sentences (MixedInput.tsv): test both continuous typing (zero |, zero selection,
   // zero Tab) and segment-by-segment candidate placement across abbreviated=0 and abbreviated=1.
   {
@@ -3460,9 +3638,14 @@ int main(int argc, char** argv) {
         return parts;
       };
 
-      // Mode A: Continuous typing (strip |, zero selection, zero Tab) in abbreviated=0.
+      // Mode A: Continuous typing (strip |, zero selection, zero Tab) in abbreviated=0; every other case with
+      // 中英間加空格 (#73, #74), which spaces what is sent.
       if (abbreviated == 0) {
+        bool spacing = false;
         for (const auto& [keys, word, sent] : cases) {
+          spacing = !spacing;
+          prefs.set(Setting::kCjkSpacing, spacing);
+          if (spacing) input.reset();  // the app's text starts anew, which it says by moving the caret
           app.committed.clear();
           std::string wholeKeys;
           wholeKeys.reserve(keys.size());
@@ -3474,12 +3657,33 @@ int main(int argc, char** argv) {
           std::string expected = sent;
           if (keys == "ok|ao6jp4wu6") expected = "OK沒問題";   // mixed-words.txt exact compound
           if (keys == "q9 5l4fu;3cjo4") expected = "拍照搶會";  // cjo4=ㄏㄨㄟˋ (C位 is runner-up #1)
+          if (spacing) expected = CjkSpaced(expected);
           if (app.committed != expected) {
             std::fprintf(stderr, "MixedInput continuous mismatch (abbr=0): keys='%s' got='%s' expected='%s'\n",
                          wholeKeys.c_str(), app.committed.c_str(), expected.c_str());
           }
           assert(app.committed == expected && app.marked.empty() && !local.englishMode);
         }
+        // Sending the whole sentence (as Tab does) spaces it too.
+        prefs.set(Setting::kCjkSpacing, 1);
+        prefs.set(Setting::kReturnAction, 1);
+        input.reset();
+        app.committed.clear();
+        type("ji3m/4github");
+        assert(input.handleKey(Special(ProjectKey::Key::kReturn)) && app.committed == "我用 GitHub");
+        // What is sent next is spaced from it, and so is a capital the app types after it.
+        type("ji3");
+        assert(input.handleKey(Special(ProjectKey::Key::kReturn)) && app.committed == "我用 GitHub 我");
+        type("K");
+        assert(app.committed == "我用 GitHub 我 K");
+        // So is English typed in English mode, which the app types itself.
+        input.toggleMode();
+        type("it");
+        input.toggleMode();
+        type("ji3");
+        assert(input.handleKey(Special(ProjectKey::Key::kReturn)) && app.committed == "我用 GitHub 我 Kit 我");
+        prefs.remove(Setting::kReturnAction);
+        prefs.remove(Setting::kCjkSpacing);
       }
 
       // Mode B: Segment-by-segment candidate placement & pure-Zhuyin safety in both abbreviated=0 and abbreviated=1.
@@ -3804,6 +4008,193 @@ int main(int argc, char** argv) {
     assert(Joined(localClient.panel.segments) == "候選自");
     assert(localCtrl.handleKey(Special(ProjectKey::Key::kSpace)));
     assert(localClient.committed == "候選自");
+  }
+  // Background reranking (RefineCoordinator), its post a count of the calls to deliver() due. Keys typed while
+  // reranks run drop them, a rerank shows only over the composition it was made from, Enter sends what reranking
+  // after every key sends, and a rerank due while the candidate list is open changes neither the list nor the text.
+  {
+    std::string sentencePath = (TestRoot() / "ControllerTest-sentence-background.bin").string();
+    WriteSentenceModel(sentencePath, {"候", "選", "字", "自"}, "自");
+    auto favoring = std::make_shared<ProjectKey::SentenceModel>();
+    assert(favoring->load(sentencePath));
+    MemorySettings localSettings;
+    std::atomic<int> posts{0};
+    Environment synchronous, background;
+    for (Environment* local : {&synchronous, &background}) {
+      local->settings = &localSettings;
+      local->lm = env.lm;
+      local->sentences = favoring;
+    }
+    FakeClient synchronousClient, backgroundClient;
+    Controller synchronousCtrl(synchronous, synchronousClient), backgroundCtrl(background, backgroundClient);
+    synchronousCtrl.setDeferredRerank(true);
+    backgroundCtrl.setDeferredRerank(true);
+    background.refines->setPost([&] { posts++; });
+    auto deliver = [&] {
+      if (posts.exchange(0)) background.refines->deliver();
+    };
+    auto settle = [&] {  // the worker goes idle before it posts, so deliver() is not left to the post
+      background.refines->waitIdle();
+      posts = 0;
+      background.refines->deliver();
+    };
+    std::mt19937 random(7);
+    const std::vector<std::string> sentences = {"c.4vm03y4", "c.4vm03y4c.4vm03y4", "vul3ru04c.4vm03", "y4c.4vm03y4vul3"};
+    for (int round = 0; round < 300; round++) {
+      for (char key : sentences[round % sentences.size()]) {
+        KeyEvent event = Press(std::string(1, key));
+        assert(synchronousCtrl.handleKey(event) && backgroundCtrl.handleKey(event));
+        if (synchronousCtrl.refinePending()) synchronousCtrl.refine();
+        if (backgroundCtrl.refinePending()) backgroundCtrl.refine();  // queues it
+        // The front end's main loop gets to the post at once, a little later, after the next key, or once the
+        // rerank is done, when the composition is the one reranking after every key shows.
+        switch (random() % 4) {
+          case 0:
+            deliver();
+            break;
+          case 1:
+            std::this_thread::sleep_for(std::chrono::microseconds(random() % 400));
+            deliver();
+            break;
+          case 2:
+            break;
+          default:
+            settle();
+            assert(backgroundClient.marked == synchronousClient.marked);
+        }
+      }
+      settle();
+      assert(synchronousCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(backgroundCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(backgroundClient.committed == synchronousClient.committed);
+      deliver();
+      assert(backgroundClient.marked.empty());
+    }
+    for (int round = 0; round < 50; round++) {
+      Type(backgroundCtrl, "c.4vm03y4");
+      backgroundCtrl.refine();
+      if (round % 2) background.refines->waitIdle();  // done, but not yet delivered, as the list opens: it shows first
+      assert(backgroundCtrl.handleKey(Special(ProjectKey::Key::kDown)));
+      std::vector<std::string> listed = backgroundCtrl.candidates();
+      std::string shown = backgroundClient.marked;
+      assert(round % 2 == 0 || shown == "候選自");
+      settle();
+      assert(backgroundCtrl.candidates() == listed && backgroundClient.marked == shown);
+      EscapeAll(backgroundCtrl, backgroundClient);
+    }
+    // The controllers of several apps share the Environment's coordinator. The newest rerank of all wins, a key
+    // drops only its own controller's, and a controller gone gets nothing, even of a rerank done before it went.
+    FakeClient firstClient, secondClient, thirdClient;
+    Controller first(background, firstClient), second(background, secondClient);
+    first.setDeferredRerank(true);
+    second.setDeferredRerank(true);
+    for (int round = 0; round < 50; round++) {
+      Type(first, "c.4vm03y4");
+      first.refine();
+      Type(second, "c.4vm03y4");
+      second.refine();  // in place of first's
+      settle();
+      assert(secondClient.marked == "候選自" && first.refinePending());
+      first.refine();
+      settle();
+      assert(firstClient.marked == "候選自" && !first.refinePending());
+      EscapeAll(first, firstClient);
+      EscapeAll(second, secondClient);
+
+      Type(first, "c.4vm03y4");
+      first.refine();
+      Type(second, "c.");  // starts a composition, then a reading key
+      settle();
+      assert(firstClient.marked == "候選自");
+      EscapeAll(first, firstClient);
+      EscapeAll(second, secondClient);
+
+      auto third = std::make_unique<Controller>(background, thirdClient);
+      third->setDeferredRerank(true);
+      Type(*third, "c.4vm03y4");
+      third->refine();
+      std::string shown = thirdClient.marked;
+      if (round % 2) background.refines->waitIdle();
+      third.reset();
+      settle();
+      assert(thirdClient.marked == shown);
+    }
+    // A rerank draws only what it changes: nothing where it leaves the segments as they were.
+    FakeClient rowClient;
+    Controller rowCtrl(background, rowClient);
+    rowCtrl.setDeferredRerank(true);
+    Type(rowCtrl, "c.4vm03");
+    rowCtrl.refine();
+    int draws = rowClient.draws;
+    settle();
+    assert(!rowCtrl.refinePending() && rowClient.draws == draws && rowClient.marked == "候選");
+    Type(rowCtrl, "y4");
+    rowCtrl.refine();
+    draws = rowClient.draws;
+    settle();
+    assert(rowClient.draws > draws && rowClient.marked == "候選自");
+    EscapeAll(rowCtrl, rowClient);
+    // As does a rerank on the caller's thread, which is how Windows runs it.
+    FakeClient syncRowClient;
+    Controller syncRowCtrl(synchronous, syncRowClient);
+    syncRowCtrl.setDeferredRerank(true);
+    Type(syncRowCtrl, "c.4vm03");
+    draws = syncRowClient.draws;
+    assert(syncRowCtrl.refinePending());
+    syncRowCtrl.refine();
+    assert(!syncRowCtrl.refinePending() && syncRowClient.draws == draws && syncRowClient.marked == "候選");
+    Type(syncRowCtrl, "y4");
+    draws = syncRowClient.draws;
+    syncRowCtrl.refine();
+    assert(syncRowClient.draws > draws && syncRowClient.marked == "候選自");
+    EscapeAll(syncRowCtrl, syncRowClient);
+    // A rerank done while its field is out of focus is dropped, neither shown when it comes back nor sent by
+    // its Enter: the field reranks anew. Another field's rerank stays.
+    for (bool reranked : {false, true}) {  // the first Enter learns 候選自
+      Type(rowCtrl, "c.4vm03y4");
+      const std::string shown = rowClient.marked;
+      assert(reranked || shown == "候選字");
+      rowCtrl.refine();
+      background.refines->waitIdle();  // done, not yet delivered
+      rowCtrl.dropRefine();
+      settle();
+      assert(rowClient.marked == shown && rowCtrl.refinePending());
+      if (reranked) {
+        rowCtrl.refine();
+        settle();
+        assert(rowClient.marked == "候選自");
+      }
+      rowClient.committed.clear();
+      assert(rowCtrl.handleKey(Special(ProjectKey::Key::kReturn)) && rowClient.committed == "候選自");
+    }
+    Type(first, "c.4vm03y4");
+    first.refine();
+    rowCtrl.dropRefine();
+    settle();
+    assert(firstClient.marked == "候選自");
+    EscapeAll(first, firstClient);
+
+    // Keep the worker busy past Enter's deadline. Learning must not wait for it either.
+    localSettings.set(Setting::kRememberChoices, 1);
+    background.personal = std::make_shared<PersonalModel>();
+    FakeClient timeoutClient;
+    Controller timeoutCtrl(background, timeoutClient);
+    timeoutCtrl.setDeferredRerank(true);
+    Type(timeoutCtrl, "c.4vm03y4");
+    const std::string fallback = timeoutClient.marked;
+    assert(fallback == "候選字" && timeoutCtrl.refinePending());
+    std::promise<void> started, release;
+    background.refines->submit([&](const CancelToken&) {
+      started.set_value();
+      assert(release.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+      return RefineCoordinator::Apply{};
+    }, {});
+    started.get_future().wait();
+    assert(timeoutCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    release.set_value();
+    settle();
+    assert(timeoutClient.committed == fallback && timeoutClient.marked.empty());
+    assert(!background.personal->empty());
   }
   // With digit picking, the row shown while typing is numbered and a digit takes its word; a digit
   // with nothing composed is the app's.
@@ -4256,6 +4647,21 @@ int main(int argc, char** argv) {
     std::sort(unique.begin(), unique.end());
     assert(std::adjacent_find(unique.begin(), unique.end()) == unique.end());
   }
+  // Those past a row follow as the candidates' grid has them: paged, ↓ unfolds onto the next row,
+  // whose phrases Shift with a digit then picks, and ↑ from the first row folds it back.
+  assert(client.panel.pageLabel.rfind("1/", 0) == 0 && client.panel.selectedRow == -1);
+  assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
+  assert(client.panel.expanded && client.panel.rows.size() > 1 && client.panel.selectedRow == 1 && client.panel.selection == -1);
+  {
+    const std::string secondRow = client.panel.rows[1][0];
+    assert(controller.handleKey(Special(ProjectKey::Key::kUp)) && client.panel.expanded && client.panel.selectedRow == 0);
+    assert(controller.handleKey(Special(ProjectKey::Key::kUp)) && !client.panel.expanded && client.panel.selectedRow == -1);
+    assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
+    before = client.committed.size();
+    assert(controller.handleKey(shiftedOne) && client.committed.substr(before) == secondRow && !client.panelVisible);
+  }
+  Type(controller, "2u04sl3");
+  assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && client.panelVisible);
   assert(controller.handleKey(Special(ProjectKey::Key::kEscape)) && !client.panelVisible);
   settings.remove(Setting::kCandidatePosition);
   settings.remove(Setting::kAssociatedPhrases);
@@ -4627,6 +5033,26 @@ int main(int argc, char** argv) {
       assert(engCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
       return engClient.committed;
     };
+    int previousAbbreviated = settings.get(Setting::kAbbreviated);
+    settings.set(Setting::kAbbreviated, 0);
+    // A numeric prefix must survive the next syllable even when its initial is a digit.
+    assert(typeAndReturn("5k4ke7532l4122u03104") == "這個只到12點半");
+    assert(typeAndReturn("5k4ke7532l4122u03014") == "這個只到12點半");
+    Type(engCtrl, "122u03");
+    assert(engClient.marked == "12點");
+    for (const char* remaining : {"12", "1", ""}) {
+      assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      assert(engClient.marked == remaining);
+    }
+    assert(typeAndReturn("187") == "吧");
+    assert(typeAndReturn("817") == "吧");
+    assert(typeAndReturn("hk4g4") == "測試");
+    assert(typeAndReturn("u3xu,42u03t/6vu04") == "以列點呈現");
+    assert(typeAndReturn("bearer ") == "bearer");
+    assert(typeAndReturn("stop ") == "stop");
+    assert(typeAndReturn("ke7") == "個");
+    assert(typeAndReturn("k27") == "的");
+    settings.set(Setting::kAbbreviated, previousAbbreviated);
     assert(typeAndReturn("open json") == "open JSON");
     assert(typeAndReturn("fix ui bug") == "fix UI bug");
     assert(typeAndReturn("run vm") == "run VM");
@@ -4676,6 +5102,224 @@ int main(int argc, char** argv) {
     // Turning MixedInput back ON immediately restores Zhuyin mixed input.
     assert(typeAndReturn("open json") == "open JSON");
     assert(typeAndReturn("cp56") == "CP值");
+
+    // #68: a domain is one word, though its period is ㄡ, as typed and with Zhuyin before and after it.
+    // 簡拼, tones, then 省略聲調.
+    // Opens the list and picks `value` from it; false when it is not there.
+    auto pickOffer = [&](const char* keys, const std::string& value) {
+      engClient.committed.clear();
+      engCtrl.reset();
+      Type(engCtrl, keys);
+      assert(engCtrl.handleKey(Special(ProjectKey::Key::kDown)));
+      const auto& rows = engClient.panel.rows;
+      for (size_t r = 0; r < rows.size(); r++) {
+        auto at = std::find(rows[r].begin(), rows[r].end(), value);
+        if (at == rows[r].end()) continue;
+        engCtrl.clickCandidate(static_cast<int>(r), static_cast<int>(at - rows[r].begin()));
+        return true;
+      }
+      return false;
+    };
+    for (int mode : {0, 1, 2}) {
+      settings.set(Setting::kAbbreviated, mode == 0);
+      settings.set(Setting::kOmitTones, mode == 2);
+      // #88: keep the literal hyphen during typing and editing, including between Chinese words.
+      for (const char* word : {"hello-world", "well-known", "my-site", "state-of-the-art", "yt-dlp", "e-mail", "x-ray", "t-shirt"}) {
+        assert(typeAndReturn(word) == word);
+      }
+      assert(typeAndReturn("ji3hello-worldt86") == "我hello-world查");
+      engCtrl.reset();
+      Type(engCtrl, "hello-w");
+      assert(engClient.marked == "hello-w");
+      assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)) && engClient.marked == "hello-");
+      assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)) && engClient.marked == "hello");
+      std::string prefix = "hello";
+      for (char c : std::string("-world")) {
+        Type(engCtrl, std::string(1, c));
+        prefix += c;
+        assert(engClient.marked == prefix);
+      }
+      assert(typeAndReturn("hello-world ") == "hello-world");
+      assert(typeAndReturn("hello-world next") == "hello-world next");
+      assert(typeAndReturn("type-cji3") == "type-c我");
+      assert(typeAndReturn("wi-fiji3") == "wi-fi我");
+      assert(typeAndReturn("hello-6") == "hello而");
+      assert(typeAndReturn("-6") == "而");
+      engCtrl.reset();
+      for (const char* domain : {"example.com", "example.com.tw", "www.example.com", "github.com", "my-site.com"}) {
+        engClient.marked.clear();
+        engCtrl.reset();
+        Type(engCtrl, domain);
+        assert(engClient.marked == domain);
+        assert(typeAndReturn(domain) == domain);
+      }
+      assert(typeAndReturn("ji3m/4example.com.twt86") == "我用example.com.tw查");
+      // Past an English word's 32 keys, and scored again after Backspace.
+      for (const char* domain : {"abcdefghijklmnopqrstuvwxyz.com.tw", "support.customer-service.example.com.tw"}) {
+        assert(typeAndReturn(domain) == domain);
+      }
+      assert(typeAndReturn("ji3m/4support.customer-service.example.com.twt86") ==
+             "我用support.customer-service.example.com.tw查");
+      engCtrl.reset();
+      Type(engCtrl, "example.com.tws");
+      assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)) && engClient.marked == "example.com.tw");
+      // Other top-level domains, and one on its own (.com, as after a domain already sent), are offered, the
+      // Zhuyin staying first; picked, typing goes on in Zhuyin.
+      for (const char* keys : {"example.shop", ".com", ".tw"}) {
+        assert(!Contains(typeAndReturn(keys), "."));
+        // With tones, the row 偶 pinned at the period stays while ㄊ is left open.
+        if (mode == 1 && std::string(keys) == ".tw") continue;
+        assert(pickOffer(keys, keys));
+        Type(engCtrl, "ji3");
+        assert(engCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+        assert(engClient.committed == std::string(keys) + "我");
+      }
+      for (const char* keys : {"3.14", "v1.2.3", "a..com", "-abc.com", ".com"}) {
+        assert(!Contains(typeAndReturn(keys), "."));
+      }
+      // Without tones, keys that are Zhuyin syllables all through stay Zhuyin (g.hk is 手冊), one-key
+      // syllables and one running past the domain included, and the domain is a candidate.
+      if (mode != 1) {
+        assert(typeAndReturn("g.hkji3") == "手冊我");
+        assert(typeAndReturn("ru.jpji3") == "就問我");
+        assert(typeAndReturn("jig.hkt86") == "我手冊查");
+        assert(typeAndReturn("qu0mg.hkji3") == "片語手冊我");
+        for (const char* keys : {"ut.ai50", "vu.tvup", "u.me/"}) assert(!Contains(typeAndReturn(keys), "."));
+      }
+      if (mode == 0) {
+        engCtrl.reset();
+        Type(engCtrl, "t.co");
+        const auto& row = engClient.panel.rows.at(0);
+        assert(std::find(row.begin(), row.end(), "t.co") != row.end());
+      }
+    }
+    settings.remove(Setting::kOmitTones);
+    settings.set(Setting::kAbbreviated, 1);
+    settings.set(Setting::kMixedInput, 0);
+    assert(typeAndReturn("example.com") != "example.com");
+    assert(!pickOffer(".com", ".com") && !pickOffer("example.shop", "example.shop"));
+    engCtrl.reset();
+    settings.remove(Setting::kMixedInput);
+  }
+
+  // On-screen keyboard (#38): layout dimensions, key-to-event mapping, and composing a full Chinese
+  // sentence ("今天天氣") using only on-screen keyboard taps.
+  {
+    int savedLayout = settings.get(Setting::kKeyboardLayout);
+    settings.set(Setting::kKeyboardLayout, 0);  // 大千注音
+    ClearChoices(env);
+
+    DesktopKeyboard keyboard;
+    auto measure = [](const std::string& text, float size, bool) { return size * 0.6f * static_cast<float>(text.size()); };
+    keyboard.open(false);
+    keyboard.layout(measure);
+    auto items = [&](DesktopKeyboard::Hit kind) {
+      std::vector<DesktopKeyboard::Item> found;
+      for (const auto& item : keyboard.items) if (item.kind == kind) found.push_back(item);
+      return found;
+    };
+    auto clickOn = [&](const DesktopKeyboard::Item& item) {
+      auto click = keyboard.click(item.x + item.w / 2, item.y + item.h / 2);
+      keyboard.layout(measure);
+      return click;
+    };
+    assert(items(DesktopKeyboard::Hit::kKey).size() == 47);
+    auto press = [&](int index) { return clickOn(items(DesktopKeyboard::Hit::kKey).at(index)).tap; };
+    assert(!keyboard.click(-1, -1).tap);
+    assert(items(DesktopKeyboard::Hit::kPin).empty() && items(DesktopKeyboard::Hit::kClose).size() == 1);
+    assert(clickOn(items(DesktopKeyboard::Hit::kPunctuation).at(0)).tap->directText == OskIdlePunctuations()[0]);
+    // Composing, as on macOS: the proof row comes, the first candidates take the punctuation's place,
+    // and ⌄ unfolds the rest above the keys.
+    float idle = keyboard.height();
+    PanelContent shown;
+    shown.segments = {"今天"};
+    shown.rows = {{"今天", "金天", "今", "金"}, {"斤", "巾"}};
+    shown.pageLabel = "1/2";
+    keyboard.content = shown;
+    keyboard.layout(measure);
+    assert(keyboard.height() == idle + OskMetrics::kProofHeight && items(DesktopKeyboard::Hit::kPunctuation).empty());
+    auto candidates = items(DesktopKeyboard::Hit::kCandidate);
+    assert(candidates.size() == 4 && candidates[1].text == "金天");
+    auto picked = clickOn(candidates[1]);
+    assert(picked.kind == DesktopKeyboard::Hit::kCandidate && picked.row == 0 && picked.index == 1);
+    assert(clickOn(items(DesktopKeyboard::Hit::kExpand).at(0)).kind == DesktopKeyboard::Hit::kExpand);
+    keyboard.content->expanded = true;
+    keyboard.layout(measure);
+    assert(keyboard.height() > idle + OskMetrics::kProofHeight && items(DesktopKeyboard::Hit::kCandidate).size() == 4 + 6);
+    assert(items(DesktopKeyboard::Hit::kKey).front().y >= keyboard.keysTop());
+    keyboard.content.reset();
+    keyboard.layout(measure);
+    assert(clickOn(items(DesktopKeyboard::Hit::kLayoutSwitch).at(0)).kind == DesktopKeyboard::Hit::kLayoutSwitch &&
+           keyboard.page == OskPage::kPinyin);
+    clickOn(items(DesktopKeyboard::Hit::kLayoutSwitch).at(0));
+    assert(press(0)->keyEvent.characters == "1");
+    assert(press(44)->keyEvent.characters == "-");
+    assert(press(45)->keyEvent.key == Key::kBackspace);
+    assert(press(46)->keyEvent.key == Key::kReturn);
+    assert(!press(41) && keyboard.page == OskPage::kEnglish);
+    assert(!press(30) && press(10)->directText == "Q");
+    assert(!press(40) && press(10)->directText == "＠");
+    assert(!press(40) && keyboard.page == OskPage::kZhuyin);
+    keyboard.open(true);
+    assert(press(10)->keyEvent.characters == "q");
+    assert(!press(41) && !press(41) && keyboard.page == OskPage::kPinyin);
+
+    auto zhuyinRows = OskMainRows(OskPage::kZhuyin, false);
+    assert(zhuyinRows.size() == OskMetrics::kMainRowCount);
+    for (const auto& row : zhuyinRows) assert(row.size() == OskMetrics::kMainColumnCount);
+    assert(OskMainRows(OskPage::kPinyin, false).size() == OskMetrics::kMainRowCount);
+    assert(OskMainRows(OskPage::kEnglish, true)[1][0].label == "Q");
+    assert(OskMainRows(OskPage::kSymbols, false).size() == OskMetrics::kMainRowCount);
+    assert(OskBottomRow(OskPage::kZhuyin, false).size() == 7);
+    assert(OskBottomRow(OskPage::kZhuyin, true).back().label == "送出 ⏎");
+    assert(!OskIdlePunctuations().empty());
+
+    auto findKey = [&](const std::string& label) -> OskKey {
+      for (const auto& row : zhuyinRows) {
+        for (const auto& key : row) {
+          if (key.label == label) return key;
+        }
+      }
+      for (const auto& key : OskBottomRow(OskPage::kZhuyin, controller.isComposing())) {
+        if (key.label == label) return key;
+      }
+      assert(false && "expected on-screen key not found");
+      return {};
+    };
+    auto tapOsk = [&](const OskKey& key) {
+      OskTapResult tap = OskTapForKey(key, OskPage::kZhuyin, false);
+      assert(tap.hasKeyEvent);
+      controller.handleKey(tap.keyEvent);
+    };
+
+    client.committed.clear();
+    // Type "今天天氣": ㄐㄧㄣ(space) ㄊㄧㄢ(space) ㄊㄧㄢ(space) ㄑㄧˋ
+    for (const std::string& sym : {"ㄐ", "ㄧ", "ㄣ"}) tapOsk(findKey(sym));
+    tapOsk(OskBottomRow(OskPage::kZhuyin, true)[3]);  // Space (tone 1)
+    for (const std::string& sym : {"ㄊ", "ㄧ", "ㄢ"}) tapOsk(findKey(sym));
+    tapOsk(OskBottomRow(OskPage::kZhuyin, true)[3]);  // Space (tone 1)
+    for (const std::string& sym : {"ㄊ", "ㄧ", "ㄢ"}) tapOsk(findKey(sym));
+    tapOsk(OskBottomRow(OskPage::kZhuyin, true)[3]);  // Space (tone 1)
+    for (const std::string& sym : {"ㄑ", "ㄧ", "ˋ"}) tapOsk(findKey(sym));
+    assert(controller.isComposing());
+    tapOsk(OskBottomRow(OskPage::kZhuyin, true).back());  // Return (commit)
+    assert(!controller.isComposing());
+    assert(client.committed == "今天天氣");
+
+    // Also verify selecting a candidate with Space + clickCandidate using only on-screen taps.
+    client.committed.clear();
+    for (const std::string& sym : {"ㄊ", "ㄧ", "ㄢ"}) tapOsk(findKey(sym));
+    tapOsk(OskBottomRow(OskPage::kZhuyin, true)[3]);  // Space (tone 1)
+    for (const std::string& sym : {"ㄑ", "ㄧ", "ˋ"}) tapOsk(findKey(sym));
+    tapOsk(OskBottomRow(OskPage::kZhuyin, true)[3]);  // Space opens candidates
+    assert(client.panelVisible && !client.panel.rows.empty() && client.panel.rows[0].size() > 1);
+    std::string chosen = client.panel.rows[0][1];
+    controller.clickCandidate(0, 1);
+    tapOsk(OskBottomRow(OskPage::kZhuyin, true).back());  // Return (commit)
+    assert(!controller.isComposing());
+    assert(client.committed == chosen);
+
+    settings.set(Setting::kKeyboardLayout, savedLayout);
   }
 
   std::printf("ControllerTest passed\n");

@@ -8,15 +8,15 @@
 #include <memory>
 #include <vector>
 
-#if defined(__APPLE__) && TARGET_OS_OSX
+#if defined(__linux__) || (defined(__APPLE__) && TARGET_OS_OSX)
 #include <sys/mman.h>
 #endif
 
 namespace ProjectKey {
 
-// Multi-MiB buffers live only for one composition. Apple's malloc can keep
+// Multi-MiB buffers live only for one composition. The heap allocator can keep
 // their pages after free; give these buffers their own mapping instead.
-#if defined(__APPLE__) && TARGET_OS_OSX
+#if defined(__linux__) || (defined(__APPLE__) && TARGET_OS_OSX)
 template <typename T>
 struct ScratchAllocator {
   using value_type = T;

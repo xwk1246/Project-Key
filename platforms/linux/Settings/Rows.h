@@ -14,6 +14,7 @@
 #include <fcntl.h>
 #include <cstdio>
 #include <cstdlib>
+#include <list>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -26,6 +27,7 @@
 #include "common/Settings.h"
 #include "common/Update.h"
 
+namespace ProjectKey { void EnableStorage(); }
 namespace ProjectKey::SettingsRows {
 
 using ProjectKey::kCustomSelectionKeys;  // the settings windows name and check 自訂選字鍵 as the engine does
@@ -37,6 +39,7 @@ constexpr char kReleases[] = "https://api.github.com/repos/KoukeNeko/Project-Key
 // shortcut: add-on releases (speech-, advanced-) are found only within the newest 100 releases, GitHub's
 // page limit; page through the list once an add-on release falls further back.
 constexpr char kAllReleases[] = "https://api.github.com/repos/KoukeNeko/Project-Key/releases?per_page=100";
+constexpr char kPrivacyUrl[] = "https://github.com/KoukeNeko/Project-Key/blob/main/PRIVACY.md";
 constexpr char kRepository[] = "https://github.com/KoukeNeko/Project-Key";
 constexpr char kReleasesPage[] = "https://github.com/KoukeNeko/Project-Key/releases";
 
@@ -109,14 +112,15 @@ inline const AddOn& SpeechAddOn(const std::string& folder) { return folder == kS
 
 inline std::filesystem::path DownloadedSpeech(int model) { return kSpeechModels[model == 1 ? 1 : 0].downloaded(); }
 
-// The user's own words, phrases.txt (core/engine Lexicon::loadUserPhrases), or the words never
-// offered, exclude-phrases.txt, which the addon reads again on the next composition after a
-// save; made first when missing. Empty when it cannot be made.
-inline std::filesystem::path MadeUserFile(const std::string& name) {
-  std::filesystem::path data = UserData();
-  if (data.empty()) return {};
-  std::filesystem::path file = data / name;
-  std::error_code error;
+inline const char* PhraseTitle(std::string_view name) {
+  if (name == "phrases.txt") return "自訂詞";
+  if (name == "exclude-phrases.txt") return "排除詞";
+  if (name == "japanese-phrases.txt") return "日文自訂詞";
+  if (name == "japanese-exclude-phrases.txt") return "日文排除詞";
+  return nullptr;
+}
+
+inline const char* PhraseTemplate(const std::string& name) {
   const char* header;
   if (name == "phrases.txt") {
     header = "# 自訂詞彙\n# 每行寫一個詞，輸入法會自動推算讀音。若讀音不符，可在詞後加一個空格，再寫注音或拼音。\n# 以下三種寫法擇一。使用範例時，請移除行首的 # 和空格。\n# 小鍵\n# 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ\n# 小鍵 xiao3-jian4\n#\n# 用 - 連接音節，中間不留空格。\n# 注音一聲不標，其他聲調標在音節後，輕聲也放在最後（如 ㄉㄜ˙）。\n# 拼音依目前選用的方案書寫，聲調用 1 到 5 表示，5 為輕聲，省略數字則不限聲調。\n# 以 # 開頭的行會略過。存檔後，下次打字時生效。\n";
@@ -127,6 +131,18 @@ inline std::filesystem::path MadeUserFile(const std::string& name) {
   } else {
     header = "# 排除詞\n# 每行寫一個不想在候選列表看到的詞，輸入法會自動推算讀音。\n# 若要指定讀音，請在詞後加一個空格，再寫注音或拼音。\n# 以下三種寫法擇一。使用範例時，請移除行首的 # 和空格。\n# 小鍵\n# 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ\n# 小鍵 xiao3-jian4\n#\n# 用 - 連接音節，中間不留空格。\n# 注音一聲不標，其他聲調標在音節後，輕聲也放在最後（如 ㄉㄜ˙）。\n# 拼音依目前選用的方案書寫，聲調用 1 到 5 表示，5 為輕聲，省略數字則不限聲調。\n# 選字時按 Delete 也能將候選詞加入排除詞清單。\n# 以 # 開頭的行會略過。存檔後，下次打字時生效。\n";
   }
+  return header;
+}
+
+// The user's own words, phrases.txt (core/engine Lexicon::loadUserPhrases), or the words never
+// offered, exclude-phrases.txt, which the addon reads again on the next composition after a
+// save; made first when missing. Empty when it cannot be made.
+inline std::filesystem::path MadeUserFile(const std::string& name) {
+  std::filesystem::path data = UserData();
+  if (data.empty()) return {};
+  std::filesystem::path file = data / name;
+  std::error_code error;
+  const char* header = PhraseTemplate(name);
   if (std::filesystem::exists(file, error)) {
     MigratePhraseHeader(file, header);
     return file;
@@ -633,8 +649,9 @@ inline StatsPage TypingReport(bool clear = false, int shape = 0, int legends = 0
   if (clear) std::filesystem::remove(path, error);
   if (error) return {{}, "無法清除統計", true};
   if (!std::filesystem::exists(path, error) && !error) return {{}, "尚無統計。開啟後打字，再切回這裡更新。"};
+  LearningFile::lastFailure = nullptr;
   TypingStats stats(path.string());
-  if (!stats.saved()) return {{}, "無法讀取統計", true};
+  if (!stats.saved()) return {{}, LearningFile::lastFailure ? LearningFile::lastFailure : "無法讀取統計", true};
   return {stats.dashboard(shape, legends), "", true};
 }
 
@@ -665,6 +682,7 @@ struct Row {
   // kInputMethod shares a line with the preceding language toggle.
   enum Kind {
     kToggle, kChoice, kStats, kKey, kShortcut, kLearningRecords, kEditPhrases, kShowFolder, kRestore, kSpeechModel, kHeading, kInputMethod,
+    kMicrophone,  // 麥克風: a kChoice of the microphones there are (MicrophoneChoice)
     kThemeColor,  // a swatch for each of values, then the color CustomThemeColor keeps (ThemeSwatches)
     kSelectionKeys,  // 自訂選字鍵's field: saved once SelectionKeysError finds nothing wrong, which it shows otherwise
   } kind;
@@ -684,6 +702,26 @@ struct Row {
     return heading;
   }
 };
+
+// 麥克風's row as the kChoice it is shown as: 跟隨系統, saved as empty, then the microphones by name
+// (Microphone::Names), and the saved one too while it is unplugged. Kept as long as the windows that
+// show it, which hold on to the row.
+inline const Row& MicrophoneChoice(const Row& row, const std::vector<std::string>& names, const std::string& saved) {
+  static std::list<std::string> texts;
+  static std::list<Row> choices;
+  Row& choice = choices.emplace_back(row);
+  choice.kind = Row::kChoice;
+  choice.values = {""};
+  choice.shown = {"跟隨系統"};
+  auto add = [&](const std::string& name) {
+    const char* text = texts.emplace_back(name).c_str();
+    choice.values.push_back(text);
+    choice.shown.push_back(text);
+  };
+  for (const std::string& name : names) add(name);
+  if (!saved.empty() && std::find(names.begin(), names.end(), saved) == names.end()) add(saved);
+  return choice;
+}
 
 inline const std::vector<const char*> kZhuyinLayouts = {"大千", "倚天", "許氏", "倚天 26 鍵", "IBM"};
 
@@ -743,14 +781,14 @@ bool RowEnabled(const Row& row, Value value) {
   if (key == "TraditionalChinese") return !onlyTraditional;
   if (key == "Simplified") return !onlySimplified;
   if (key == "SimplifiedToggle" || key == "SimplifiedKey") return canSwitchScript;
-  if (key == "ShiftToggle") return canShift;
+  if (key == "ShiftToggle" || key == "ShiftSide") return canShift;
   if (key == "ModePerApp") return canRemember;
   if (key == "DigitPicks") return hasPinyin && typingCandidates;
   if (key == "CompositionLimit" || key == "ShuangpinKeys") return hasPinyin;
   if (key == "BoBan") return hasZhuyin;
   if (key == "SpaceAction") return zhuyinSentence;
   if (key == "OmitTones") return canOmitTones;
-  if (key == "FuzzySounds") return chinese;
+  if (key == "FuzzySounds" || key == "HalfWidthPunctuation" || key == "CjkSpacing") return chinese;
   if (key == "Abbreviated" || key == "AssociatedPhrases" || key == "MixedInput") return chineseSentence;
   if (key == "KeypadPicks") return canPickByKeypad;
   if (key == kCustomSelectionKeys) return value("SelectionKeys") == "自訂";
@@ -902,6 +940,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kToggle, "Abbreviated", "簡拼", "ㄨㄇ 成「我們」"},
            {Row::kToggle, "FuzzySounds", "近似音", "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"},
            {Row::kToggle, "MixedInput", "中英混打", "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"},
+           {Row::kToggle, "CjkSpacing", "中英間加空格"},
        }, "語言"},
       {"英文", "Ａ",
        {
@@ -925,10 +964,11 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "日期"},
            {Row::kToggle, "Juche", "主體紀元", "今天、今年等日期也列出北韓紀年，如 主體115年"},
        }, "共用設定"},
-      {"快捷鍵", "preferences-desktop-keyboard-shortcuts-symbolic",
+      {"快捷鍵", "input-keyboard-symbolic",
        {
            {Row::kHeading, "", "切換語言"},
            {Row::kToggle, "ShiftToggle", "單按 Shift 切換語言", "單按回到上次使用的語言，連按可輪流切換已啟用的語言"},
+           {Row::kChoice, "ShiftSide", "切換語言的 Shift", nullptr, {"左右皆可", "左 Shift", "右 Shift"}, {}, "ShiftToggle"},
            {Row::kHeading, "", "繁簡切換"},
            {Row::kToggle, "SimplifiedToggle", "快捷鍵切換繁簡", "繁體中文與簡體中文都啟用時可用"},
            {Row::kShortcut, "SimplifiedKey", "繁簡切換鍵", nullptr, {}, {}, "SimplifiedToggle"},
@@ -936,6 +976,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kToggle, "FullWidthToggle", "Shift+Space 切換全形", "全形時英數與符號打成全形"},
            {Row::kHeading, "", "標點符號"},
            {Row::kChoice, "ControlPunctuation", "標點組合鍵", "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形", {"Shift", "Ctrl"}},
+           {Row::kToggle, "HalfWidthPunctuation", "半形標點"},
            {Row::kHeading, "", "表情符號"},
            {Row::kToggle, "EmojiList", "表情符號表"},
            {Row::kShortcut, "EmojiKey", "表情符號表鍵", nullptr, {}, {}, "EmojiList"},
@@ -950,6 +991,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "錄音"},
            {Row::kToggle, "Dictation", "語音輸入（Beta）", "按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音"},
            {Row::kKey, "DictationKey", "語音輸入鍵", "開啟語音輸入時只用來錄音，App 收不到", {}, {}, "Dictation"},
+           {Row::kMicrophone, "Microphone", "麥克風", nullptr, {}, {}, "Dictation"},
            {Row::kHeading, "", "辨識模型"},
            {Row::kChoice, "SpeechModel", "語音模型", "語音輸入使用的模型；可兩個都下載，切換後立即改用", {"台灣黑熊", "Qwen3-ASR"}},
            // AddOnRow: its version, or a download

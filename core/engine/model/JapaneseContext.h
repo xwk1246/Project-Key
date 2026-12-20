@@ -97,7 +97,8 @@ class JapaneseContext {
     for (group = group ? group - 1 : 0; group < groups_.size(); ++group) {
       size_t first = group * groupSize_, count = std::min(groupSize_, count_ - first);
       char buffer[kGroupBytes];
-      const char* records = reads_.at(record(first), count * stride_, buffer);
+      // count * stride_ fits the buffer (groupSize_); the min shows it to GCC 11's fortified pread.
+      const char* records = reads_.at(record(first), std::min(count * stride_, sizeof buffer), buffer);
       size_t lo = 0, hi = count;
       while (lo < hi) {
         size_t mid = lo + (hi - lo) / 2;
@@ -107,7 +108,7 @@ class JapaneseContext {
       for (; lo < count; ++lo) {
         const char* at = records + lo * stride_;
         if (Read(at, 8) != hash) return;
-        uint32_t data = Read(at + 8, 4);
+        uint32_t data = static_cast<uint32_t>(Read(at + 8, 4));
         Entry entry{data & 4095, (data >> 12) & 4095, data >> 24, true};
         if (entry.left >= size_ || entry.right >= size_) continue;
         if (hasLexicalCosts()) entry.lexical = static_cast<int16_t>(Read(at + 12, 2));

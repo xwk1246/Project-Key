@@ -139,6 +139,8 @@ class TonelessIndex {
     uint32_t target = 0;
   };
   struct Posting {
+    // Binary (reading ID, word ID), legacy (byte offset, UINT32_MAX),
+    // or overlay (UINT32_MAX, index into extras_).
     uint32_t lineOffset = UINT32_MAX;
     uint32_t extraIndex = 0;
     float score = 0.0f;

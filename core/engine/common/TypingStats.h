@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "common/PrivateFile.h"
+#include "model/LearningFile.h"
 
 namespace ProjectKey {
 
@@ -38,8 +38,9 @@ class TypingStats {
   };
 
   explicit TypingStats(std::string path) : path_(std::move(path)) {
-    std::ifstream in(Path(path_));
-    if (!in) return;
+    std::string text;
+    if (!LearningFile::Read(path_, text, true, LearningFile::Format::Statistics)) return;
+    std::istringstream in(std::move(text));
     std::string version;
     if (!(in >> version) || version != "PK1") return;
     std::array<uint64_t, 128> keys{};
@@ -123,7 +124,7 @@ class TypingStats {
       *this = TypingStats(path_);
       return;
     }
-    if (SavePrivateFile(path_, [&](std::ostream& out) {
+    if (SaveLearningFile(path_, [&](std::ostream& out) {
           out << "PK1 " << characters_;
           for (auto n : keys_) out << ' ' << n;
           for (auto d : days_) out << ' ' << d.date << ' ' << d.presses << ' ' << d.characters << ' ' << d.backspaces;

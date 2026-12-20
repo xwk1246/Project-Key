@@ -6,10 +6,12 @@
 // mapping stays in the process's resident memory until release() replaces the mapping; on Windows every page read
 // through the mapping stays in the working set until release(), and one long composition reads many. The lookups of
 // one key land all over a table of 100 MB. A read copies the record out and maps nothing. Elsewhere, and when the
-// file cannot be opened or a read fails, the record is read in the mapping.
+// file cannot be opened or a read fails, the record is read in the mapping. On macOS desktops records are read in
+// the mapping too: the pages it maps are clean, so they count in RSS but not in the memory footprint macOS charges
+// the process, and reads there cost a system call for every lookup.
 //
 // Each thread caches reads of up to 4 KiB to avoid repeated system calls without locking.
-// The cache holds 256 blocks on Linux and Apple systems and 1024 elsewhere.
+// The cache is shared across files on that thread.
 #pragma once
 
 #include "common/ScratchBuffer.h"
@@ -91,16 +93,22 @@ class FileReads {
 #endif
     mapping_ = nullptr;
   }
+  // Binary searches consume the bytes before any other read on the thread,
+  // so they can use the cache directly. The next read or DropCache invalidates
+  // this view, even if it is for another file.
+  const char* view(const char* mapped, size_t size) const {
+    return at(mapped, size, nullptr);
+  }
   // The `size` bytes the mapping has at `mapped`: read into `buffer`, or else where they are mapped.
   const char* at(const char* mapped, size_t size, char* buffer) const {
-#ifdef PROJECTKEY_FILE_READS
+#if defined(PROJECTKEY_FILE_READS) && !(defined(__APPLE__) && TARGET_OS_OSX)
 #ifdef _WIN32
     if (!handle_) return mapped;
 #else
     if (fd_ < 0) return mapped;
 #endif
     const int64_t offset = mapped - mapping_;
-    if (size > kBlockSize) return read(buffer, size, offset) ? buffer : mapped;
+    if (size > kBlockSize) return buffer && read(buffer, size, offset) ? buffer : mapped;
     ScratchBuffer<Block>& blocks = Blocks();
     if (blocks.empty()) blocks.resize(kBlocks);
     const uint64_t hash = (static_cast<uint64_t>(offset) ^ static_cast<uint64_t>(size) << 40 ^ file_ << 52) * 0x9E3779B97F4A7C15ull;
@@ -108,8 +116,11 @@ class FileReads {
     if (block.file != file_ || block.offset != offset || block.size != size) {
       block.file = 0;
       if (!read(block.bytes, size, offset)) return mapped;
-      block.file = file_, block.offset = offset, block.size = size;
+      block.file = file_;
+      block.offset = offset;
+      block.size = size;
     }
+    if (!buffer) return block.bytes;
     std::memcpy(buffer, block.bytes, size);
     return buffer;
 #else
@@ -118,12 +129,20 @@ class FileReads {
 #endif
     return mapped;
   }
-  // Frees the calling thread's cache of reads (1 MiB on Linux and Apple systems), as a composition ends.
+  // Frees the calling thread's cache of reads, as a composition ends.
   static void DropCache() {
 #ifdef PROJECTKEY_FILE_READS
     ScratchBuffer<Block>().swap(Blocks());
 #endif
   }
+  // On macOS desktops composers keep the pages they read when a composition ends, and the input method gives
+  // them back once typing pauses or memory runs short (ReleaseModelPages): they are clean, so they cost no
+  // memory footprint, while mapping them back cost every composition and walk.
+#if defined(__APPLE__) && TARGET_OS_OSX
+  static constexpr bool kComposersKeepPages = true;
+#else
+  static constexpr bool kComposersKeepPages = false;
+#endif
   // Gives back the mapping's pages from `from` (a multiple of the page size) for `length` bytes, which must lie
   // in the file: the process no longer holds them, and they stay in the system's file cache, so reading them
   // again maps them back cheaply. The addresses stay valid.
@@ -140,6 +159,17 @@ class FileReads {
     VirtualUnlock(start, length);  // the pages leave the working set for the file cache
 #else
     madvise(start, length, MADV_DONTNEED);
+#endif
+  }
+  // Maps the same pages in with one call, before several threads read them: each would otherwise fault them in
+  // page by page, contending for the page table. Advice only: on a kernel without it (before Linux 5.14) the
+  // reads fault them in as before.
+  void populate(size_t from, size_t length) const {
+#ifdef MADV_POPULATE_READ
+    if (mapping_ && length > 0) madvise(const_cast<char*>(mapping_) + from, length, MADV_POPULATE_READ);
+#else
+    (void)from;
+    (void)length;
 #endif
   }
 

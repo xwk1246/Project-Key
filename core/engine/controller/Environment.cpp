@@ -2,9 +2,19 @@
 
 #include <algorithm>
 #include <fstream>
+#include <sstream>
 #include <unordered_set>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
 
 #include "common/FileReads.h"
+#include "common/PhraseFile.h"
 #include "controller/LearningStore.h"
 #include "model/EnglishWords.h"
 #include "model/Models.h"
@@ -36,6 +46,7 @@ void ClearPinyinChoices(Environment& env) {
 }
 
 void ClearChoices(Environment& env) {
+  env.refines->cancelAndWait();
   if (env.userModel) *env.userModel = *NewUserModel();
   if (env.userChoices) {
     env.userChoices->clear();
@@ -104,6 +115,16 @@ bool UseNewestModels(Environment& env, const std::string& bundled, const std::st
   return true;
 }
 
+void ReleaseModelPages(const Environment& env) {
+  if (env.lm) env.lm->releasePages();
+  if (env.bigram) env.bigram->releasePages();
+  if (env.chars) env.chars->releasePages();
+  if (env.sentences) env.sentences->releasePages();
+  if (env.japanese) env.japanese->releasePages();
+  if (env.japaneseBigram) env.japaneseBigram->releasePages();
+  if (env.japaneseSentences) env.japaneseSentences->releasePages();
+}
+
 std::string ExcludedPhrasesPath(const Environment& env) {
   return Utf8(Path(env.userPhrasesPath).parent_path() / "exclude-phrases.txt");
 }
@@ -116,24 +137,38 @@ std::string JapaneseExcludedPath(const Environment& env) {
   return Utf8(Path(env.userPhrasesPath).parent_path() / "japanese-exclude-phrases.txt");
 }
 
-std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>> FileStamp(const std::string& utf8Path) {
+std::optional<FileVersion> FileStamp(const std::string& utf8Path) {
   std::error_code error;
   auto written = std::filesystem::last_write_time(Path(utf8Path), error);
   if (error) return std::nullopt;
   auto size = std::filesystem::file_size(Path(utf8Path), error);
   if (error) return std::nullopt;
-  return std::pair(written, size);
+  uint64_t id = 0;
+#ifdef _WIN32
+  HANDLE file = CreateFileW(Path(utf8Path).c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            nullptr, OPEN_EXISTING, 0, nullptr);
+  BY_HANDLE_FILE_INFORMATION info{};
+  if (file != INVALID_HANDLE_VALUE) {
+    if (GetFileInformationByHandle(file, &info)) id = (static_cast<uint64_t>(info.nFileIndexHigh) << 32) | info.nFileIndexLow;
+    CloseHandle(file);
+  }
+#else
+  struct stat info;
+  if (::stat(Path(utf8Path).c_str(), &info) == 0) id = info.st_ino;
+#endif
+  return FileVersion(written, size, id);
 }
 
 void ReloadLearning(Environment& env) {
-  if (ReloadLearningFile(env.userChoices, env.userChoicesPath, env.userChoicesStamp, env.userChoicesDirty) && env.userModel) {
+  RefineCoordinator* refines = env.refines.get();
+  if (ReloadLearningFile(env.userChoices, env.userChoicesPath, env.userChoicesStamp, env.userChoicesDirty, refines) && env.userModel) {
     *env.userModel = *NewUserModel();  // it may hold a deleted choice too
   }
-  if (ReloadLearningFile(env.pinyinUserChoices, PinyinUserChoicesPath(env), env.pinyinUserChoicesStamp, env.pinyinUserChoicesDirty) &&
+  if (ReloadLearningFile(env.pinyinUserChoices, PinyinUserChoicesPath(env), env.pinyinUserChoicesStamp, env.pinyinUserChoicesDirty, refines) &&
       env.pinyinUserModel) {
     *env.pinyinUserModel = *NewUserModel();
   }
-  ReloadLearningFile(env.personal, env.personalPath, env.personalStamp, env.personalDirty);
+  ReloadLearningFile(env.personal, env.personalPath, env.personalStamp, env.personalDirty, refines);
 }
 
 void ReloadUserPhrases(Environment& env) {
@@ -146,6 +181,7 @@ void ReloadUserPhrases(Environment& env) {
     if (stamp == known && excludedStamp == excludedKnown && (lexicon.isJapanese() || romanization == env.userPhrasesRomanization)) return;
     known = stamp;
     excludedKnown = excludedStamp;
+    env.refines->cancelAndWait();  // the reranks in the background read the lexicon
     lexicon.loadUserPhrases(path, excludedPath, lexicon.isJapanese() ? Romanization::kNone : romanization);
     env.userPhrasesVersion++;
   };
@@ -160,7 +196,7 @@ std::vector<std::string> DictationWords(const Environment& env) {
   std::vector<std::string> words;
   std::unordered_set<std::string> seen;
   if (!env.userPhrasesPath.empty()) {
-    std::ifstream file(Path(env.userPhrasesPath));
+    std::istringstream file(ReadWholeFile(env.userPhrasesPath));
     for (std::string line; std::getline(file, line);) {
       std::string word = line.substr(0, line.find_first_of(" \t\r"));
       if (!word.empty() && word[0] != '#' && seen.insert(word).second) words.push_back(word);

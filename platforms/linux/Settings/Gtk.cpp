@@ -21,6 +21,9 @@
 #include <vector>
 
 #include "Rows.h"
+#ifdef PROJECTKEY_ADVANCED_MODEL
+#include "speech/Microphone.h"
+#endif
 #include "Diagnostics.h"
 #include "model/LearningRecords.h"
 #include "Messages.h"
@@ -1586,9 +1589,17 @@ void ClearLearning(LearningDialog* ui, GtkWidget* button) {
 }
 
 void ShowLearningRecords(GtkWidget* parent) {
+  ProjectKey::LearningFile::lastFailure = nullptr;
   auto* ui = new LearningDialog;
   ui->choices = LearningRecords::Choices(ui->folder);
   ui->typed = LearningRecords::TypedText(ui->folder);
+  if (auto reason = ProjectKey::LearningFile::lastFailure) {
+    delete ui;
+    AdwDialog* error = adw_alert_dialog_new(Interface::Tr("學習紀錄"), Interface::Tr(reason));
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(error), "close", Interface::Tr("好"));
+    adw_dialog_present(error, parent);
+    return;
+  }
   AdwDialog* dialog = adw_dialog_new();
   adw_dialog_set_title(dialog, Interface::Tr("學習紀錄"));
   adw_dialog_set_content_width(dialog, 560);
@@ -1668,6 +1679,64 @@ void ShowLearningRecords(GtkWidget* parent) {
   adw_dialog_present(dialog, parent);
 }
 
+static std::string requestedFile;
+void EditWords(GtkWindow* parent, const std::string& name) {
+  using namespace ProjectKey::LearningFile;
+  struct Editor { std::string path, original; GtkTextBuffer* buffer; GtkLabel* error; AdwDialog* dialog; };
+  AdwDialog* dialog = adw_dialog_new();
+  adw_dialog_set_title(dialog, Interface::Tr(PhraseTitle(name)));
+  adw_dialog_set_content_width(dialog, 640);
+  adw_dialog_set_content_height(dialog, 450);
+  GtkWidget* header = adw_header_bar_new();
+  adw_header_bar_set_show_start_title_buttons(ADW_HEADER_BAR(header), false);
+  adw_header_bar_set_show_end_title_buttons(ADW_HEADER_BAR(header), false);
+  GtkWidget* cancel = gtk_button_new_with_label(Interface::Tr("取消"));
+  GtkWidget* save = gtk_button_new_with_label(Interface::Tr("儲存"));
+  gtk_widget_add_css_class(save, "suggested-action");
+  adw_header_bar_pack_start(ADW_HEADER_BAR(header), cancel);
+  adw_header_bar_pack_end(ADW_HEADER_BAR(header), save);
+  auto* box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
+  auto* view = GTK_TEXT_VIEW(gtk_text_view_new());
+  gtk_text_view_set_wrap_mode(view, GTK_WRAP_WORD_CHAR);
+  auto* scroll = gtk_scrolled_window_new();
+  gtk_widget_set_vexpand(scroll, true);
+  gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), GTK_WIDGET(view));
+  auto* error = GTK_LABEL(gtk_label_new(nullptr));
+  gtk_label_set_wrap(error, true);
+  gtk_widget_add_css_class(GTK_WIDGET(error), "error");
+  gtk_box_append(box, GTK_WIDGET(error));
+  gtk_box_append(box, scroll);
+  GtkWidget* toolbar = adw_toolbar_view_new();
+  adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(toolbar), header);
+  adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(toolbar), GTK_WIDGET(box));
+  adw_dialog_set_child(dialog, toolbar);
+  auto folder = UserData();
+  auto* state = new Editor{(folder / name).string(), {}, gtk_text_view_get_buffer(view), error, dialog};
+  g_object_set_data_full(G_OBJECT(dialog), "editor", state, [](gpointer p) { delete static_cast<Editor*>(p); });
+  if (folder.empty() || !Read(state->path, state->original, true, Format::Phrases)) {
+    gtk_label_set_text(error, Interface::Tr(lastFailure ? lastFailure : kReadError));
+    gtk_widget_set_sensitive(save, false);
+    gtk_widget_set_visible(scroll, false);
+  } else {
+    gtk_text_buffer_set_text(state->buffer, state->original.empty() ? PhraseTemplate(name) : state->original.c_str(), -1);
+  }
+  g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(adw_dialog_close), dialog);
+  g_signal_connect(save, "clicked", G_CALLBACK((+[](GtkButton*, gpointer data) {
+    auto* state = static_cast<Editor*>(data);
+    GtkTextIter start, end;
+    gtk_text_buffer_get_bounds(state->buffer, &start, &end);
+    char* text = gtk_text_buffer_get_text(state->buffer, &start, &end, true);
+    bool saved = UpdatePhrases(state->path, state->original, text);
+    g_free(text);
+    if (!saved) {
+      gtk_label_set_text(state->error, Interface::Tr(lastFailure));
+      return;
+    }
+    adw_dialog_close(state->dialog);
+  })), state);
+  adw_dialog_present(dialog, GTK_WIDGET(parent));
+}
+
 void Activate(GtkApplication* app) {
   const std::map<std::string, std::string> config = ReadConfig();
   const bool available = !config.empty();
@@ -1720,7 +1789,12 @@ void Activate(GtkApplication* app) {
       filled = true;
     };
     std::map<std::string, GtkWidget*> statsChoices;
-    for (const Row& row : section.rows) {
+    for (const Row& listed : section.rows) {
+#ifdef PROJECTKEY_ADVANCED_MODEL
+      const Row& row = listed.kind == Row::kMicrophone ? MicrophoneChoice(listed, ProjectKey::Microphone::Names(), text(listed.key)) : listed;
+#else
+      const Row& row = listed;
+#endif
       GtkWidget* widget = nullptr;
       if (row.kind == Row::kHeading) {
         if (filled) {
@@ -1812,17 +1886,7 @@ void Activate(GtkApplication* app) {
         GtkWidget* edit = gtk_button_new_with_label("編輯…");
         gtk_widget_set_valign(edit, GTK_ALIGN_CENTER);
         g_signal_connect(edit, "clicked", G_CALLBACK((+[](GtkButton* button, gpointer data) {
-                           std::filesystem::path file = MadeUserFile(static_cast<const Row*>(data)->key);
-                           GError* error = nullptr;
-                           gchar* uri = file.empty() ? nullptr : g_filename_to_uri(file.c_str(), nullptr, &error);
-                           if (uri && g_app_info_launch_default_for_uri(uri, nullptr, &error)) {
-                             g_free(uri);
-                             return;
-                           }
-                           if (error) g_warning("Project Key: cannot open %s: %s", file.c_str(), error->message);
-                           g_clear_error(&error);
-                           g_free(uri);
-                           gtk_button_set_label(button, Interface::Tr("無法開啟"));
+                           EditWords(GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(button))), static_cast<const Row*>(data)->key);
                          })),
                          const_cast<Row*>(&row));
         adw_action_row_add_suffix(ADW_ACTION_ROW(widget), edit);
@@ -2036,13 +2100,19 @@ void Activate(GtkApplication* app) {
     }), g_object_get_data(G_OBJECT(dialog), "report"));
     adw_dialog_present(dialog, GTK_WIDGET(row));
   }), nullptr);
-  adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), InfoRow("授權", &value, "MIT"));
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), InfoRow("授權", &value, "MITNC-1.0"));
   GtkWidget* repo = adw_action_row_new();
   adw_preferences_row_set_title(ADW_PREFERENCES_ROW(repo), "GitHub");
   GtkWidget* project = gtk_link_button_new_with_label(kRepository, "KoukeNeko/Project-Key");
   gtk_widget_set_valign(project, GTK_ALIGN_CENTER);
   adw_action_row_add_suffix(ADW_ACTION_ROW(repo), project);
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), repo);
+  GtkWidget* privacy = adw_action_row_new();
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(privacy), "隱私權政策");
+  GtkWidget* policyLink = gtk_link_button_new_with_label(kPrivacyUrl, "PRIVACY.md");
+  gtk_widget_set_valign(policyLink, GTK_ALIGN_CENTER);
+  adw_action_row_add_suffix(ADW_ACTION_ROW(privacy), policyLink);
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), privacy);
   GtkWidget* engine = adw_action_row_new();
   adw_preferences_row_set_title(ADW_PREFERENCES_ROW(engine), "引擎與詞庫");
   GtkWidget* link = gtk_link_button_new_with_label(kEngineUrl, "McBopomofo");
@@ -2091,6 +2161,7 @@ void Activate(GtkApplication* app) {
       gtk_box_append(GTK_BOX(container), GTK_WIDGET(grid));
     };
     addSubgroup("程式碼貢獻", "code");
+    addSubgroup("額外協助", "extra");
     addSubgroup("問題回報與建議", "issue");
     adw_preferences_group_add(group, container);
     adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), group);
@@ -2189,6 +2260,7 @@ void Activate(GtkApplication* app) {
   g_object_set_data(G_OBJECT(window), "settings-stack", stack);
   TranslateWidgets(window);
   gtk_window_present(GTK_WINDOW(window));
+  if (!requestedFile.empty()) EditWords(GTK_WINDOW(window), requestedFile);
 }
 
 // Fcitx5's input method group in use, its default layout and its input methods.
@@ -2437,10 +2509,15 @@ void ActivateWelcome(GtkApplication* app) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  ProjectKey::EnableStorage();
   // No application ID, so GNOME matches the window to projectkey-settings.desktop by its program name.
   g_set_prgname("projectkey-settings");
   AdwApplication* app = adw_application_new(nullptr, G_APPLICATION_NON_UNIQUE);
   // --welcome opens the window after installing instead; GApplication would reject the option.
+  if (argc == 3 && std::string_view(argv[1]) == "--edit" && PhraseTitle(argv[2])) {
+    requestedFile = argv[2];
+    argc = 1;
+  }
   bool welcome = argc > 1 && std::string(argv[1]) == "--welcome";
   g_signal_connect(app, "activate", welcome ? G_CALLBACK(ActivateWelcome) : G_CALLBACK(Activate), nullptr);
   int status = g_application_run(G_APPLICATION(app), welcome ? 1 : argc, argv);

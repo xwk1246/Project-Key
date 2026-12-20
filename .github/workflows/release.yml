@@ -35,7 +35,7 @@ jobs:
       version: ${{ steps.check.outputs.version }}
       prerelease: ${{ steps.check.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: check
         run: |
           # A tag with a suffix (v1.2.3-beta.1) is a test release of 1.2.3: the files carry 1.2.3.
@@ -57,7 +57,7 @@ jobs:
     needs: version
     runs-on: macos-26  # NSGlassEffectView needs the macOS 26 SDK
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 tools/fetch-contributors.py
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -92,7 +92,14 @@ jobs:
             echo "::warning::the certificate has no Developer ID Installer identity: the pkg goes out unsigned and not notarized"
           fi
           echo "$ASC_KEY" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
-      - run: platforms/macos/build.sh --require-models
+      - name: Derive Sparkle verification key
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          : "${SPARKLE_PRIVATE_KEY:?Configure the Sparkle signing key before releasing}"
+          public=$(printf '%s\n' "$SPARKLE_PRIVATE_KEY" | swift platforms/macos/Sources/Updater/PublicKey.swift)
+          echo "SPARKLE_PUBLIC_KEY=$public" >> "$GITHUB_ENV"
+      - run: platforms/macos/test.sh --require-models
         env:
           PROJECTKEY_LLAMA: ${{ github.workspace }}/llama.cpp
       - name: Notarize the apps
@@ -118,12 +125,17 @@ jobs:
         run: |
           xcrun notarytool submit ProjectKey-*-macos.pkg --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$KEY_ID" --issuer "$ISSUER" --wait
           xcrun stapler staple ProjectKey-*-macos.pkg
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - name: Sign final package and update feed
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: platforms/macos/appcast.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos
           path: |
             ProjectKey-*-macos.zip
             ProjectKey-*-macos.pkg
+            appcast.xml
 
   windows:
     needs: version
@@ -136,9 +148,11 @@ jobs:
             runner: windows-11-arm  # build.ps1 builds for the machine it runs on, and runs its tests
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
       - run: uv run python tools/fetch-contributors.py
@@ -162,7 +176,7 @@ jobs:
           Copy-Item platforms/windows/install.ps1, platforms/windows/uninstall.ps1 package
           Compress-Archive package/* "ProjectKey-${{ needs.version.outputs.version }}-windows-${{ matrix.arch }}.zip"
           cmd /c copy /b platforms\windows\build\ProjectKeySetup.exe + "ProjectKey-${{ needs.version.outputs.version }}-windows-${{ matrix.arch }}.zip" "ProjectKey-${{ needs.version.outputs.version }}-windows-${{ matrix.arch }}-setup.exe"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-${{ matrix.arch }}
           path: |
@@ -174,8 +188,8 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
-      - run: pacman -Syu --noconfirm --needed base-devel git cmake ninja python curl fcitx5 libxcb cairo pango wayland qt6-base libadwaita libsoup3 json-glib
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: pacman -Syu --noconfirm --needed base-devel git cmake ninja python curl fcitx5 libxcb cairo pango wayland qt6-base libsecret openssl libnotify libadwaita libsoup3 json-glib
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python tools/fetch-contributors.py
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -184,7 +198,7 @@ jobs:
           useradd -m builder
           chown -R builder .
           su builder -c 'cd platforms/linux/arch && makepkg --noconfirm -f'
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arch
           path: platforms/linux/arch/*.pkg.tar.zst
@@ -205,13 +219,13 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git curl make build-essential dpkg-dev debhelper fakeroot cmake ninja-build g++ python3 pkg-config \
             libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev \
-            libwayland-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libjson-glib-dev
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+            libwayland-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libsecret-1-dev libssl-dev libjson-glib-dev
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 tools/fetch-contributors.py
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - run: sh platforms/linux/package-deb.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deb-${{ matrix.suite }}
           path: platforms/linux/dist/*.deb
@@ -221,39 +235,59 @@ jobs:
     runs-on: ubuntu-latest
     container: fedora:43
     steps:
-      - run: dnf install -y rpm-build make tar gzip findutils git curl cmake ninja-build gcc-c++ python3 pkgconf-pkg-config fcitx5-devel libxcb-devel cairo-devel pango-devel wayland-devel qt6-qtbase-devel libadwaita-devel libsoup3-devel json-glib-devel
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: dnf install -y rpm-build make tar gzip findutils git curl cmake ninja-build gcc-c++ python3 pkgconf-pkg-config fcitx5-devel libxcb-devel cairo-devel pango-devel wayland-devel qt6-qtbase-devel libsecret-devel openssl-devel libadwaita-devel libsoup3-devel json-glib-devel
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 tools/fetch-contributors.py
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - run: sh platforms/linux/package-rpm.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rpm
           path: platforms/linux/dist/*.rpm
 
+  # The program for openSUSE, attached to the release; its data package is the Fedora job's, which is noarch.
+  linux-rpm-opensuse:
+    needs: version
+    runs-on: ubuntu-latest
+    container: opensuse/leap:16.0
+    steps:
+      - run: zypper -n install rpm-build make tar gzip findutils git curl cmake ninja gcc-c++ python3 pkgconf-pkg-config fcitx5-devel libxcb-devel cairo-devel pango-devel wayland-devel qt6-base-devel libsecret-devel openssl-devel libadwaita-devel libsoup-devel json-glib-devel
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 tools/fetch-contributors.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # openSUSE has no dist tag, so the file is named for the system it is built for.
+      - run: |
+          sh platforms/linux/package-rpm.sh
+          mv platforms/linux/dist/fcitx5-projectkey-[0-9]*.rpm "fcitx5-projectkey-${{ needs.version.outputs.version }}-1.opensuse-leap16.0.x86_64.rpm"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opensuse
+          path: fcitx5-projectkey-*.opensuse-*.rpm
+
   # Signed apt and dnf repositories on the gh-pages branch (platforms/linux/publish-repos.sh).
   # REPO_GPG_PRIVATE_KEY: the armored private key, without a passphrase.
-  # A test release (a tag with a suffix) stays out of the repositories and the package managers.
+  # A test release (a tag with a suffix) stays out of the repositories and the package managers, but gets
+  # its data packages, which the openSUSE package on the release needs.
   linux-repos:
-    if: needs.version.outputs.prerelease != 'true'
     needs: [version, release, linux-deb, linux-rpm]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: platforms/linux/publish-repos.sh
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: gh-pages
           path: site
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: deb-*
           path: in
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: rpm
           path: in/rpm
@@ -261,16 +295,19 @@ jobs:
           KEY: ${{ secrets.REPO_GPG_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y reprepro createrepo-c
           printf '%s\n' "$KEY" | gpg --batch --import
-          export GPG_KEY="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ { print $10; exit }')"
+          GPG_KEY="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ { print $10; exit }')"
+          echo "GPG_KEY=$GPG_KEY" >> "$GITHUB_ENV"
           # Too large for the repositories (GitHub refuses 100 MB in a branch), so they are installed from the
           # release, with a signature each that the README has the reader check against the repositories' key.
           for data in in/deb-trixie/fcitx5-projectkey-data_*.deb in/rpm/fcitx5-projectkey-data-*.rpm; do
             gpg --batch --yes --armor --detach-sign -u "$GPG_KEY" -o "$data.asc" "$data"
             gh release upload "$TAG" "$data" "$data.asc" --clobber --repo "$GITHUB_REPOSITORY"
           done
+      - if: needs.version.outputs.prerelease != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y reprepro createrepo-c
           sh platforms/linux/publish-repos.sh in site
           cd site
           git config user.name "github-actions[bot]"
@@ -279,20 +316,20 @@ jobs:
           git commit -m "Linux repositories for ${{ needs.version.outputs.version }}"
           git push
   release:
-    needs: [version, macos, windows, arch]
+    needs: [version, macos, windows, arch, linux-rpm-opensuse]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             distribution
             platforms/linux/install.sh
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           merge-multiple: true
-      - run: sha256sum ProjectKey-*.pkg ProjectKey-*.zip ProjectKey-*-setup.exe *.pkg.tar.zst > SHA256SUMS
+      - run: sha256sum ProjectKey-*.pkg ProjectKey-*.zip ProjectKey-*-setup.exe *.pkg.tar.zst *.opensuse-*.rpm > SHA256SUMS
       - env:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
@@ -307,25 +344,26 @@ jobs:
             while read -r sum file; do
               case "$file" in
                 *-macos.pkg) target='macOS 13 or later · installer' ;;
-                *-windows-x64-setup.exe) target='Windows 11 x64 · installer' ;;
-                *-windows-arm64-setup.exe) target='Windows 11 ARM64 · installer' ;;
+                *-windows-x64-setup.exe) target='Windows 10 1903 or later x64 · installer' ;;
+                *-windows-arm64-setup.exe) target='Windows 10 1903 or later ARM64 · installer' ;;
                 *.zip) continue ;;
                 *.pkg.tar.zst) target='Arch Linux x86_64 · Fcitx 5' ;;
+                *.opensuse-*.rpm) target='openSUSE Leap 16.0 x86_64 · Fcitx 5' ;;
                 *) echo "::error::no target for $file" >&2; exit 1 ;;
               esac
               printf '| [`%s`](https://github.com/%s/releases/download/%s/%s) | %s | `%s` |\n' "$file" "$GITHUB_REPOSITORY" "$TAG" "$file" "$target" "$sum"
             done < SHA256SUMS
           } >> notes.md
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" ProjectKey-*.zip ProjectKey-*-setup.exe ProjectKey-*.pkg *.pkg.tar.zst SHA256SUMS platforms/linux/install.sh --clobber
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" ProjectKey-*.zip ProjectKey-*-setup.exe ProjectKey-*.pkg *.pkg.tar.zst *.opensuse-*.rpm SHA256SUMS appcast.xml platforms/linux/install.sh --clobber
             if [ -f "$notes" ]; then gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md; fi
           else
             flags=()
             if [ "$PRERELEASE" = true ]; then flags=(--prerelease --latest=false); fi
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Project Key ${TAG#v}" "${flags[@]}" \
-              "${from[@]}" ProjectKey-*.zip ProjectKey-*-setup.exe ProjectKey-*.pkg *.pkg.tar.zst SHA256SUMS platforms/linux/install.sh
+              "${from[@]}" ProjectKey-*.zip ProjectKey-*-setup.exe ProjectKey-*.pkg *.pkg.tar.zst *.opensuse-*.rpm SHA256SUMS appcast.xml platforms/linux/install.sh
           fi
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: checksums
           path: SHA256SUMS
@@ -338,7 +376,7 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       RELEASES: https://github.com/${{ github.repository }}/releases/download
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: checksums
       - name: Homebrew cask and formula
@@ -364,6 +402,8 @@ jobs:
               strategy :github_latest
             end
 
+            # Sparkle updates the installed copy; brew upgrade --greedy still can.
+            auto_updates true
             depends_on arch: :arm64
             depends_on macos: :ventura
 
@@ -427,7 +467,7 @@ jobs:
             homepage "https://github.com/KoukeNeko/Project-Key"
             url "https://github.com/KoukeNeko/Project-Key/archive/refs/tags/v@VERSION@.tar.gz"
             sha256 "@SHA256@"
-            license all_of: ["MIT", "CC-BY-SA-4.0", "LGPL-2.1-or-later", "Unicode-3.0", "Apache-2.0", :cannot_represent]  # the program; bigram.bin, chars.bin and sentence.bin; data.txt; emoji.txt; TSCharacters.txt; english-words.txt (SCOWL's)
+            license all_of: ["CC-BY-SA-4.0", "LGPL-2.1-or-later", "Unicode-3.0", "Apache-2.0", :cannot_represent]  # bigram.bin, chars.bin and sentence.bin; data.txt; emoji.txt; TSCharacters.txt; the program (MITNC-1.0) and english-words.txt (SCOWL's)
 
             livecheck do
               url :stable
@@ -492,7 +532,7 @@ jobs:
             def caveats
               <<~EOS
                 Built against the system's Fcitx5. On Debian or Ubuntu first install:
-                  sudo apt install g++ python3 pkg-config libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev libwayland-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libjson-glib-dev fonts-noto-cjk
+                  sudo apt install g++ python3 pkg-config libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev libwayland-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libsecret-1-dev libssl-dev libjson-glib-dev fonts-noto-cjk
                 (on Plasma 5, qtbase5-dev too).
 
                 Then run projectkey-link once: it links the files Fcitx5 and GNOME read into ~/.local/share.
@@ -529,7 +569,7 @@ jobs:
             version: $version,
             description: "Zhuyin input method",
             homepage: "https://github.com/KoukeNeko/Project-Key",
-            license: "MIT",
+            license: {identifier: "LicenseRef-MITNC-1.0", url: "https://github.com/KoukeNeko/Project-Key/blob/main/LICENSE"},
             notes: [
               "Installing and removing ask Windows for administrator rights: the input method is installed into C:\\Program Files\\Project Key and registered there.",
               "Add Project Key in Settings > Time & language > Language & region."

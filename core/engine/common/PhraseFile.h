@@ -1,11 +1,17 @@
 #pragma once
 
 #include <fstream>
+#include "model/LearningFile.h"
 #include "common/Utf8.h"
 
 namespace ProjectKey {
 
 inline std::string ReadWholeFile(const std::string& path) {
+  if (LearningFile::Enabled()) {
+    std::string text;
+    LearningFile::Read(path, text, true, LearningFile::Format::Phrases);
+    return text;
+  }
   std::ifstream in(Path(path), std::ios::binary);
   return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
@@ -20,6 +26,11 @@ inline bool HasLine(const std::string& text, const std::string& line) {
 // Adds `line` at the end of the file, which is made, with its folder, when missing. A last line
 // without its newline gets one first, or the two would run together.
 inline bool AppendLine(const std::string& path, const std::string& line) {
+  if (LearningFile::Enabled()) {
+    std::string text;
+    if (!LearningFile::Read(path, text, true, LearningFile::Format::Phrases)) return false;
+    return LearningFile::UpdatePhrases(path, text, text + (!text.empty() && !text.ends_with('\n') ? "\n" : "") + line);
+  }
   std::error_code error;
   std::filesystem::create_directories(Path(path).parent_path(), error);
   std::string text = ReadWholeFile(path);
@@ -36,6 +47,9 @@ inline bool RemoveLastLine(const std::string& path, const std::string& line) {
   if (line.empty() || !text.ends_with(line)) return false;
   const auto start = text.size() - line.size();
   if (start && text[start - 1] != '\n') return false;
+  if (LearningFile::Enabled()) {
+    return LearningFile::UpdatePhrases(path, text, text.substr(0, start));
+  }
   std::error_code error;
   std::filesystem::resize_file(Path(path), start, error);
   return !error;

@@ -1,4 +1,9 @@
 <p align="center">
+  <strong>Project Key Kaname Project（PKKP）</strong><br>
+  Project Key 的新架構研究計畫：目標對於降低按鍵延遲與記憶體用量，提升選字正確率。將於不久的將來推出！！
+</p>
+
+<p align="center">
   <img alt="Project Key：整句「我們把舊的程式重構成模組」，可能選錯的「程式」以底線標出，下方為候選列" src=".github/assets/hero.png" width="780">
 </p>
 
@@ -14,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="#安裝">安裝</a> · <a href="#主要功能">主要功能</a> · <a href="#常用按鍵">常用按鍵</a> · <a href="#選字正確率">選字正確率</a> · <a href="#更新與移除">更新與移除</a> · <a href="https://github.com/KoukeNeko/Project-Key/wiki">Wiki</a>
+  <a href="#安裝">安裝</a> · <a href="#主要功能">主要功能</a> · <a href="#常用按鍵">常用按鍵</a> · <a href="#選字正確率">選字正確率</a> · <a href="#更新與移除">更新與移除</a> · <a href="PRIVACY.md">隱私權政策</a> · <a href="https://github.com/KoukeNeko/Project-Key/wiki">Wiki</a>
 </p>
 
 ## 安裝
@@ -22,8 +27,8 @@
 | 平台 | 安裝方式 |
 | --- | --- |
 | macOS 13 以上（Apple 晶片） | 下載 [`.pkg` 安裝程式][release]，或執行 `brew install --cask koukeneko/tap/project-key` |
-| Windows 11（x64／ARM64） | 下載[對應架構的 `setup.exe`][release]，或使用 [Scoop](#windows-scoop) 安裝 |
-| Linux（Fcitx5） | Debian、Ubuntu、Fedora、Arch 及其衍生版可使用下方指令 |
+| Windows 10 1903 以上（x64／ARM64） | 下載[對應架構的 `setup.exe`][release]，或使用 [Scoop](#windows-scoop) 安裝 |
+| Linux（Fcitx5） | Debian、Ubuntu、Fedora、openSUSE、Arch、Gentoo 及其衍生版可使用下方指令 |
 
 **iOS 版仍在開發中，尚無可用版本。**
 
@@ -50,7 +55,9 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 | 發行版 | 安裝方式 |
 | --- | --- |
 | Ubuntu、Kubuntu 22.04 與 24.04、Debian 13、Pop!_OS 24.04、Fedora 43 | 透過套件庫安裝 |
+| Gentoo（amd64、arm64） | 透過 [Portage](docs/installation.md#gentooportage) 從原始碼建置 |
 | Arch Linux 及其衍生版 | 從原始碼建置，亦可自行下載 [`.pkg.tar.zst` 套件][release] |
+| openSUSE Leap 16.0 | 從原始碼建置，亦可自行下載 [`.rpm` 套件][release]（連同 `fcitx5-projectkey-data`） |
 | 其他 Debian、Ubuntu、Fedora 版本 | 從原始碼建置 |
 
 [已測試的桌面環境](docs/installation.md#linuxfcitx5) · [手動設定套件庫與桌面整合](https://github.com/KoukeNeko/Project-Key/wiki/Linux-Desktop-Guide)
@@ -59,7 +66,7 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 
 ### 初次設定
 
-- **macOS**　安裝後，在歡迎視窗按「加入」，將 Project Key 加入系統輸入法並下載選字模型。
+- **macOS**　安裝後，在歡迎視窗按「加入」，將 Project Key 加入系統輸入法。選字模型已內建。
 - **Windows**　安裝程式會自動加入輸入法。
 - **Linux**　請以一般使用者執行上方指令，安裝時會自動加入輸入法。GNOME 使用者須重新登入後才會生效。
 
@@ -139,10 +146,13 @@ Project Key 會根據游標前的文字與正在輸入的句子排列候選字�
 | 千秋 1.2.10 | 68.8% | 66.2% | 69.5% | 68.8% | 40.5 MB |
 | 知音 0.1.9* | 54.2% | 53.8% | 54.2% | 54.4% | 2,081.9 MB |
 | 唯音 5.1.5 | 54.0% | 53.8% | 54.0% | 54.0% | 58.4 MB |
+| 琦琦輸入法 1.5.6（開發者實測） | 52.5% | 48.7% | 53.5% | 52.5% | 46.1 MB |
 | 小麥注音 3.1.1 | 52.2% | 56.2% | 51.1% | 52.2% | 13.7 MB |
 | 如喜 0.9.9.12.6 | 51.9% | 56.2% | 50.8% | 51.9% | 150.6 MB |
 
-測試前會隔離使用者資料並關閉學習。善解輸入法受系統沙盒限制，沿用既有預設設定。記憶體欄列出主要測試條件下的峰值，多行程輸入法採各常駐行程峰值加總。
+[琦琦輸入法 1.5.6](https://polobread.github.io/KeyKeyWeb/benchmark.html) 為開發者於 2026-12-20 使用「好打注音／標準」在 M2 Pro、macOS 27.2.1 上的同集實測。第一組寫入 1 筆 Bigram 學習記錄，後兩組學習資料為空。
+
+主批次測試前會隔離使用者資料並關閉學習。善解輸入法受系統沙盒限制，沿用既有預設設定。記憶體欄列出主要測試條件下的峰值，多行程輸入法採各常駐行程峰值加總。
 
 \* 知音 0.1.9 的組字上限為 40 個注音符號，測試中 16 字以上的句子均遭截斷。
 
@@ -152,7 +162,7 @@ Project Key 會根據游標前的文字與正在輸入的句子排列候選字�
 
 ## 更新與移除
 
-有新版本時，輸入法選單會顯示更新提示。若只需更新選字模型，可前往「設定 → 關於 → 選字模型」。更新或移除程式後，系統會保留自訂詞、排除詞、選字紀錄及個人設定。
+有新版本時，輸入法選單會顯示更新提示。macOS 的選字模型隨程式更新，語音模型可在設定中獨立下載。其他平台若只需更新選字模型，可前往「設定 → 關於 → 選字模型」。更新或移除程式後，系統會保留自訂詞、排除詞、選字紀錄及個人設定。
 
 | 安裝方式 | 更新 | 移除 |
 | --- | --- | --- |
@@ -175,7 +185,7 @@ Project Key 會根據游標前的文字與正在輸入的句子排列候選字�
 
 ## 授權
 
-Project Key 以 [MIT](LICENSE) 授權發布。詞庫與選字引擎源自 [McBopomofo](https://github.com/openvanilla/McBopomofo)（MIT）。發行版所附上下文模型以 CC BY-SA 4.0 授權，補充詞彙後的詞庫以 LGPL-2.1-or-later 授權；詳見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+Project Key 以 [MITNC-1.0](LICENSE)（MIT + NO CLAUDE License）授權發布。詞庫與選字引擎源自 [McBopomofo](https://github.com/openvanilla/McBopomofo)（MIT）。發行版所附上下文模型以 CC BY-SA 4.0 授權，補充詞彙後的詞庫以 LGPL-2.1-or-later 授權；詳見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ### 商標
 

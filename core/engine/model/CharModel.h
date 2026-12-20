@@ -71,13 +71,11 @@ class CharModel {
   double probability(uint32_t second, uint32_t next) const;
   double probability(uint32_t next) const;
 
-  // Per character: its probability, its backoff weight as a bigram context, and where the
-  // records it begins are, so a lookup searches those instead of a whole table.
+  // Per character: its probability and bigram backoff weight.
   struct Entry {
     uint32_t codePoint = 0;
     float probability = 0;
     float backoff = -1;  // none: the character keeps no pairs
-    uint32_t bigrams[2] = {0, 0}, trigramContexts[2] = {0, 0}, trigrams[2] = {0, 0};
   };
   const Entry* findEntry(uint32_t c) const;
 

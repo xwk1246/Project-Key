@@ -16,6 +16,7 @@
 #include <malloc/malloc.h>
 #endif
 
+#include "common/PhraseFile.h"
 #include "model/Big5.h"
 #include "model/SingleKanji.h"
 #include "model/CharModel.h"
@@ -62,9 +63,7 @@ std::vector<std::string> Split(const std::string& text, char separator) {
   return parts;
 }
 
-std::string ReadUserFile(const std::string& path) {
-  std::ifstream file(Path(path), std::ios::binary);
-  std::string text(std::istreambuf_iterator<char>(file), {});
+std::string StripBom(std::string text) {
   if (text.rfind("\xEF\xBB\xBF", 0) == 0) text.erase(0, 3);
   return text;
 }
@@ -386,7 +385,9 @@ void Lexicon::loadLanguageModel(const char* path) {
   rows_ = database();
   file_ = std::move(file);
   pages_.open(path, file_.data());
-  readingPriorsBuilt_ = false;
+  flat_.load(std::string(path) + ".pklx", opened ? std::string_view(file_.data(), file_.length()) : std::string_view{}, pages_);
+  readingPriorsOnce_ = std::make_unique<std::once_flag>();
+  singleReadings_.clear();
   priorSyllablePool_.clear();
   priorSyllableOffsets_.clear();
   readingPriors_.clear();
@@ -394,9 +395,54 @@ void Lexicon::loadLanguageModel(const char* path) {
   tonelessIndex_.reset();
 }
 
+void Lexicon::scanDictionary(const VisitEntry& visit) const {
+  if (flat_.loaded()) {
+    flat_.scan(visit);
+    return;
+  }
+  if (!file_.data()) return;
+  std::string_view content(file_.data(), file_.length());
+  size_t pos = 0;
+#if defined(__linux__) || defined(__APPLE__)
+  size_t released = 0;
+#endif
+  while (pos < content.size()) {
+#if defined(__linux__) || defined(__APPLE__)
+    constexpr size_t chunk = 1 << 20;
+    if (pos - released >= chunk) {
+      pages_.release(released, chunk);
+      released += chunk;
+    }
+#endif
+    const size_t offset = pos;
+    size_t eol = content.find('\n', pos);
+    std::string_view line = content.substr(pos, eol == std::string_view::npos ? std::string_view::npos : eol - pos);
+    pos = eol == std::string_view::npos ? content.size() : eol + 1;
+    if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+    if (line.empty() || line[0] == '#' || line[0] == '_') continue;
+    size_t sp1 = line.find(' ');
+    if (sp1 == std::string_view::npos) continue;
+    std::string_view reading = line.substr(0, sp1);
+    size_t sp2 = line.find(' ', sp1 + 1);
+    if (sp2 == std::string_view::npos) continue;
+    std::string_view word = line.substr(sp1 + 1, sp2 - sp1 - 1);
+    std::string_view scoreStr = line.substr(sp2 + 1);
+    if (reading.empty() || word.empty() || scoreStr.empty() || scoreStr.size() >= 32) continue;
+    char scoreBuf[32];
+    std::memcpy(scoreBuf, scoreStr.data(), scoreStr.size());
+    scoreBuf[scoreStr.size()] = '\0';
+    double score = std::strtod(scoreBuf, nullptr);
+    if (!std::isfinite(score)) continue;
+    visit(reading, word, score, static_cast<uint32_t>(offset), UINT32_MAX);
+  }
+}
+
 void Lexicon::ensureReadingPriors() const {
-  if (readingPriorsBuilt_) return;
-  readingPriorsBuilt_ = true;
+  std::call_once(*readingPriorsOnce_, [this] { buildReadingPriors(); });
+}
+
+void Lexicon::buildReadingPriors() const {
+  singleReadings_.clear();
   priorSyllablePool_.clear();
   priorSyllableOffsets_.clear();
   readingPriors_.clear();
@@ -430,40 +476,13 @@ void Lexicon::ensureReadingPriors() const {
       return entries.back();
     };
 
-    std::string_view content(file_.data(), file_.length());
-    size_t pos = 0;
-#if defined(__linux__) || defined(__APPLE__)
-    size_t released = 0;
-#endif
     std::vector<uint32_t> cps;
     std::vector<std::string_view> syls;
-    while (pos < content.size()) {
-#if defined(__linux__) || defined(__APPLE__)
-      constexpr size_t chunk = 1 << 20;
-      if (pos - released >= chunk) {
-        pages_.release(released, chunk);
-        released += chunk;
+    scanDictionary([&](std::string_view reading, std::string_view word, double score, uint32_t, uint32_t) {
+      if (reading.find(kSeparator) == std::string_view::npos &&
+          (singleReadings_.empty() || singleReadings_.back() != reading)) {
+        singleReadings_.emplace_back(reading);
       }
-#endif
-      size_t eol = content.find('\n', pos);
-      std::string_view line = content.substr(pos, eol == std::string_view::npos ? std::string_view::npos : eol - pos);
-      pos = eol == std::string_view::npos ? content.size() : eol + 1;
-      if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
-      if (line.empty() || line[0] == '#' || line[0] == '_') continue;
-      size_t sp1 = line.find(' ');
-      if (sp1 == std::string_view::npos) continue;
-      size_t sp2 = line.find(' ', sp1 + 1);
-      if (sp2 == std::string_view::npos) continue;
-      std::string_view reading = line.substr(0, sp1);
-      std::string_view word = line.substr(sp1 + 1, sp2 - sp1 - 1);
-      std::string_view scoreStr = line.substr(sp2 + 1);
-      if (reading.empty() || word.empty() || scoreStr.empty() || scoreStr.size() >= 32) continue;
-      char scoreBuf[32];
-      std::memcpy(scoreBuf, scoreStr.data(), scoreStr.size());
-      scoreBuf[scoreStr.size()] = '\0';
-      double score = std::strtod(scoreBuf, nullptr);
-      if (!std::isfinite(score)) continue;
-
       if (reading.find(kSeparator) == std::string_view::npos) {
         size_t idx = 0;
         uint32_t cp = NextCodePoint(word, idx);
@@ -488,7 +507,7 @@ void Lexicon::ensureReadingPriors() const {
           }
         }
       }
-    }
+    });
 
     struct RawEntry {
       uint32_t cp;
@@ -538,6 +557,7 @@ void Lexicon::ensureReadingPriors() const {
       }
     }
 
+    singleReadings_.shrink_to_fit();
     // Build sorted syllable table and compact sorted PackedPrior vector.
     std::vector<uint16_t> order(syllables.size());
     for (size_t i = 0; i < order.size(); i++) order[i] = static_cast<uint16_t>(i);
@@ -596,9 +616,11 @@ std::vector<JapaneseNames::Name> Lexicon::japaneseNames(const std::string& readi
 }
 
 void Lexicon::setJapanese(const std::string& penaltiesPath) {
-  readingPriorsBuilt_ = japanese_ = true;
+  japanese_ = true;
+  std::call_once(*readingPriorsOnce_, [] {});  // Japanese reads japanesePriors_ instead
   names_.load(penaltiesPath.empty() ? "" : Utf8(Path(penaltiesPath).parent_path() / "jmnedict.tsv"));
   if (!penaltiesPath.empty()) japaneseContext_.load(Utf8(Path(penaltiesPath).parent_path() / "japanese-context.bin"));
+  singleReadings_.clear();
   priorSyllablePool_.clear();
   priorSyllableOffsets_.clear();
   readingPriors_.clear();
@@ -616,6 +638,7 @@ void Lexicon::setJapanese(const std::string& penaltiesPath) {
 }
 
 void Lexicon::releasePages() const {
+  flat_.release();
   pages_.release(0, file_.length());
   japaneseContext_.releasePages();
   names_.releasePages();
@@ -712,7 +735,7 @@ void Lexicon::loadUserPhrases(const std::string& path, const std::string& exclud
     }
     return zhuyin;
   };
-  std::string phrases = ReadUserFile(path), excluded = ReadUserFile(excludedPath);
+  std::string phrases = StripBom(ReadWholeFile(path)), excluded = StripBom(ReadWholeFile(excludedPath));
   std::pair<int, std::string> phrasesInferErr{0, ""}, excludedInferErr{0, ""};
   if (!japanese_) {
     std::string_view lexiconContent = file_.data() ? std::string_view(file_.data(), file_.length()) : std::string_view();
@@ -754,7 +777,8 @@ void Lexicon::loadUserPhrases(const std::string& path, const std::string& exclud
 
 void Lexicon::loadEmoji(const std::string& path) {
   emojiGroups_.clear();
-  emojiData_ = ReadUserFile(path);
+  std::ifstream file(Path(path), std::ios::binary);
+  emojiData_ = StripBom(std::string(std::istreambuf_iterator<char>(file), {}));
   emojiEntries_.clear();
   for (size_t pos = 0; pos < emojiData_.size();) {
     size_t nl = emojiData_.find('\n', pos);
@@ -828,7 +852,19 @@ std::vector<Formosa::Gramambular2::LanguageModel::Unigram> Lexicon::getUnigrams(
     return group < emojiGroups_.size() ? list(emojiGroups_[group].second) : unigrams;
   }
   if (IsLiteral(key)) return {Unigram(key.substr(sizeof(kLiteral) - 1), 0)};
-  unigrams = McBopomofoLM::getUnigrams(key);
+  // Keep the upstream precedence and score adjustment for user overlays.
+  if (!flat_.loaded() || key == " " || userPhrases_.hasUnigrams(key) || excludedPhrases_.hasUnigrams(key)) {
+    unigrams = McBopomofoLM::getUnigrams(key);
+  } else {
+    const auto range = flat_.find(key);
+    unigrams.reserve(range.end - range.first);
+    for (uint32_t i = range.first; i < range.end; ++i) {
+      const auto item = flat_.entry(i);
+      unigrams.emplace_back(std::string(item.value), item.score);
+    }
+    std::unordered_set<std::string> inserted;
+    unigrams = filterAndTransformUnigrams(unigrams, {}, inserted);
+  }
   for (Unigram& unigram : unigrams) {
     if (!japanese_ && IsOutsideBig5Character(unigram.value()) && !isUserPhrase(key, unigram.value())) {
       unigram = Unigram(unigram.value(), unigram.score() - kOutsideBig5Penalty, unigram.rawValue());
@@ -896,7 +932,50 @@ bool Lexicon::hasUnigrams(const std::string& key) {
   if (key == kEmojiGroups || key == kEmojiGroupsAlone) return !emojiGroups_.empty();
   if (key.rfind(kEmojiList, 0) == 0) return std::strtoul(key.c_str() + sizeof(kEmojiList) - 1, nullptr, 10) < emojiGroups_.size();
   if (key.rfind(kLiteral, 0) == 0) return IsLiteral(key);
+  if (flat_.loaded() && key != " " && !excludedPhrases_.hasUnigrams(key)) {
+    const auto range = flat_.find(key);
+    return range.first != range.end || userPhrases_.hasUnigrams(key) || findEmoji(key) != nullptr;
+  }
   return McBopomofoLM::hasUnigrams(key) || findEmoji(key) != nullptr;
+}
+
+std::vector<std::string> Lexicon::matchingReadings(const std::string& prefix, size_t length) const {
+  std::vector<std::string> result;
+  if (flat_.loaded() && (length != 1 || singleReadings_.empty())) {
+    flat_.readings(prefix, length, result);
+    for (auto it = std::lower_bound(userReadings_.begin(), userReadings_.end(), prefix);
+         it != userReadings_.end() && it->starts_with(prefix); ++it) {
+      if (result.empty() || result.back() != *it) result.push_back(*it);
+    }
+  } else {
+    const auto rows = length == 1 ? singleReadingsStartingWith(prefix) : rowsStartingWith(prefix);
+    for (auto row : rows) {
+      auto key = row.substr(0, row.find(' '));
+      if (result.empty() || result.back() != key) result.emplace_back(key);
+    }
+  }
+  return result;
+}
+
+std::vector<std::string_view> Lexicon::singleReadingsStartingWith(const std::string& prefix) const {
+  std::vector<std::string_view> keys;
+  if (singleReadings_.empty() || prefix.empty() || prefix.front() == '_') {
+    // Before the prior table is built, avoid forcing a dictionary scan.
+    for (auto row : rowsStartingWith(prefix)) {
+      auto key = row.substr(0, row.find(' '));
+      if (key.find(kSeparator) == std::string_view::npos && (keys.empty() || keys.back() != key)) keys.push_back(key);
+    }
+    return keys;
+  }
+  auto append = [&](const std::vector<std::string>& list) {
+    for (auto it = std::lower_bound(list.begin(), list.end(), prefix);
+         it != list.end() && it->starts_with(prefix); ++it) {
+      if (it->find(kSeparator) == std::string::npos) keys.push_back(*it);
+    }
+  };
+  append(singleReadings_);
+  append(userReadings_);
+  return keys;
 }
 
 std::vector<std::string_view> Lexicon::rowsStartingWith(const std::string& prefix) const {

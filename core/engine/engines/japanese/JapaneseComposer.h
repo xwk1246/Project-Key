@@ -59,6 +59,7 @@ class JapaneseComposer final : public GridComposer {
   bool hasPunctuation(char key, bool control = false) const override {
     return !punctuationReading(key, control).empty();
   }
+  std::string punctuationReading(char key, bool control = false) const override;
   bool insertSymbols(const std::string& reading, const std::string& letters = "") override;
   bool insertLiteral(const std::string& text) override;
   bool backspace() override;
@@ -122,7 +123,6 @@ class JapaneseComposer final : public GridComposer {
   void putKana(size_t units, const std::string& kana);
   void typeKana(const std::string& unit);
   void insertKanaInternal(const std::string& kana, std::string letters);
-  std::string punctuationReading(char key, bool control) const;
   bool insertReading(const std::string& reading, const std::string& letters = "");
   void deleteReadingBeforeCursor();
   bool deleteReadingAfterCursor();

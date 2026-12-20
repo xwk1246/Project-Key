@@ -109,7 +109,10 @@ Lattice GridComposer::gridLattice(bool liftOverrides) const {
         ln.overrideScore = node->score();
         if (liftOverrides) ln.overrideLift = node->score() - node->currentUnigram().score();
       }
-      if (!ln.overridden || !liftOverrides) ln.unigramsRef = &node->unigrams();
+      if (!ln.overridden || !liftOverrides) {
+        ln.unigramsRef = &node->unigrams();
+        ln.unigramOwner = node;
+      }
       lattice.nodes.push_back(std::move(ln));
     }
   }
@@ -126,8 +129,10 @@ bool GridComposer::forgetChoice(const Segment& segment, const std::string& value
 }
 
 void GridComposer::releaseMemory() {
-  if (bigram_) bigram_->releasePages();
-  if (lm_) lm_->releasePages();
+  if (!FileReads::kComposersKeepPages) {
+    if (bigram_) bigram_->releasePages();
+    if (lm_) lm_->releasePages();
+  }
   FileReads::DropCache();
   decoder_.clearMemory();
 #ifdef __GLIBC__

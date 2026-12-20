@@ -4,7 +4,7 @@ Source: https://github.com/KoukeNeko/Project-Key
 
 Files: *
 Copyright: KoukeNeko
-License: MIT
+License: MITNC-1.0
 
 Files: usr/share/fcitx5/projectkey/bigram.bin usr/share/fcitx5/projectkey/chars.bin usr/share/fcitx5/projectkey/sentence.bin
 Copyright: see MODELS-NOTICE.txt
@@ -36,8 +36,8 @@ License: SCOWL
  Made from SCOWL's en_US Hunspell dictionary;
  see usr/share/fcitx5/projectkey/SCOWL-LICENSE.txt.
 
-License: MIT
- See the LICENSE file in the source repository.
+License: MITNC-1.0
+ MIT + NO CLAUDE License. See the LICENSE file in the source repository.
 
 Files: usr/share/fcitx5/projectkey/japanese-context.bin
 Copyright: Google Inc. and dictionary contributors, see JAPANESE-NOTICE.txt

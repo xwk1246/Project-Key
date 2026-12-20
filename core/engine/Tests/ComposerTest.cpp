@@ -1,6 +1,7 @@
 // Usage: ComposerTest <path to data.txt>
 #undef NDEBUG  // the checks are asserts; Release builds (CMake on Linux) would drop them
 #include "SentenceModelFile.h"
+#include "common/Utf8.h"
 #include "TestDirectory.h"
 #include <algorithm>
 #include <cassert>
@@ -105,12 +106,14 @@ void testReleasedPages() {
     for (size_t i = 0; i < size; i += 4096) total += file.data()[i];
     return total;
   };
+  // Against the resident memory before the reads: Windows 10 does not always add pages it already has in its file
+  // cache to the working set, so the drop from after the reads can be small.
+  const size_t before = residentBytes();
   const long expected = sum();
-  const size_t held = residentBytes();
   reads.release(0, file.length());
   const size_t kept = residentBytes();
 #if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
-  assert(kept < held && held - kept > size / 2);
+  assert(kept < before + size / 2);
 #endif
   assert(sum() == expected);
 
@@ -119,7 +122,7 @@ void testReleasedPages() {
   auto readAt = [&](const char* mapping, size_t offset, size_t length) {
     std::vector<char> buffer(length);
     const char* bytes = reads.at(mapping + offset, length, buffer.data());
-#ifdef PROJECTKEY_FILE_READS
+#if defined(PROJECTKEY_FILE_READS) && !(defined(__APPLE__) && TARGET_OS_OSX)  // as FileReads::at() reads
     assert(bytes == buffer.data());  // read from the file, not the mapping
 #endif
     return std::string(bytes, length);
@@ -127,6 +130,7 @@ void testReleasedPages() {
   for (int pass = 0; pass < 2; pass++) {
     for (size_t offset : {size_t{0}, size_t{4096}, size_t{5} << 20, size - 4096}) {
       assert(readAt(file.data(), offset, 4096) == std::string(file.data() + offset, 4096));
+      assert(std::string_view(reads.view(file.data() + offset, 4096), 4096) == std::string_view(file.data() + offset, 4096));
       assert(readAt(file.data(), offset, 16) == std::string(16, static_cast<char>(offset >> 20)));
     }
   }
@@ -168,8 +172,14 @@ int main(int argc, char** argv) {
   auto lm = std::make_shared<ProjectKey::Lexicon>();
   lm->loadLanguageModel(argv[1]);
   assert(lm->isDataModelLoaded());
+  // The compact single-syllable index must preserve the dictionary scan's
+  // ordering, including all tones, before and after the first prior lookup.
+  const auto beforePriors = lm->singleReadingsStartingWith("ㄓ");
+  assert(!beforePriors.empty());
   // Distinguish rare readings from ordinary alternate pronunciations and grammatical particles.
   assert(lm->readingPrior("ㄕㄨㄟˋ", "說").rare);
+  assert(beforePriors == lm->singleReadingsStartingWith("ㄓ"));
+  for (auto key : beforePriors) assert(key.starts_with("ㄓ") && key.find('-') == std::string_view::npos);
   assert(!lm->readingPrior("ㄕㄨㄛ", "說").rare);
   assert(!lm->readingPrior("ㄕㄨㄟˋ", "睡").rare);
   assert(!lm->readingPrior("ㄓㄤˇ", "長").rare);
@@ -268,6 +278,13 @@ int main(int argc, char** argv) {
   composer.clear();
   type(composer, "ja");
   assert(composer.text() == "我們" && composer.readingCount() == 2);
+  // 我們 has two equal-score readings. The first stays attached to the
+  // deduplicated word, including after broad lookups evict the cached list.
+  assert(composer.ownReading("ㄨ*-ㄇ*", "我們") == "ㄨㄛˇ-ㄇㄣˊ");
+  for (const char* partial : {"ㄅ*", "ㄇ*", "ㄉ*", "ㄋ*", "ㄌ*", "ㄐ*", "ㄒ*", "ㄓ*", "ㄕ*", "ㄧ*"}) {
+    assert(composer.ownReading(partial, "我們").empty());
+  }
+  assert(composer.ownReading("ㄨ*-ㄇ*", "我們") == "ㄨㄛˇ-ㄇㄣˊ");
   composer.clear();
   type(composer, "rup w");
   assert(composer.text() == "今天");
@@ -387,6 +404,21 @@ int main(int argc, char** argv) {
   // The words are found in the file itself: each by its id, and no other.
   assert(bigram->id("第一") == 0u && bigram->id("列") == 1u && bigram->id("時") == 2u);
   assert(!bigram->id("第") && !bigram->id("") && !ProjectKey::Bigram().id("列"));
+  {
+    const std::string bucketsPath = tempPath("ComposerTest-buckets.bin");
+    std::vector<std::string> words{""};
+    for (int i = 1; i < 2048; ++i) words.push_back("詞" + std::to_string(i));
+    words.push_back(words[31]);
+    assert(ProjectKey::Bigram::save(bucketsPath, words, {}));
+    {
+      ProjectKey::Bigram buckets;
+      assert(buckets.load(bucketsPath));
+      for (size_t i = 0; i + 1 < words.size(); ++i) assert(buckets.id(words[i]) == i);
+      assert(!buckets.id("詞2048"));
+      assert(buckets.load(path) && !buckets.id(words[31]) && buckets.id("列") == 1u);
+    }
+    std::remove(bucketsPath.c_str());
+  }
   Composer contextual(lm, bigram);
   type(contextual, "2u4u xu,4g6");
   assert(contextual.text() == "第一列時");
@@ -510,12 +542,36 @@ int main(int argc, char** argv) {
   std::string sentencePath = tempPath("ComposerTest-sentence.bin");
   WriteSentenceModel(sentencePath, {"候", "選", "字", "自"}, nullptr);
   auto uniform = std::make_shared<ProjectKey::SentenceModel>();
+  // Exercise both ends of the dense range, a hole, and the sparse fallback.
+  {
+    std::vector<std::string> characters;
+    for (uint32_t cp = 0x4E00; cp < 0x6400; ++cp) characters.push_back(ProjectKey::EncodeUtf8(cp));
+    characters.push_back(ProjectKey::EncodeUtf8(0x9FFF));
+    characters.push_back(ProjectKey::EncodeUtf8(0x20000));
+    const std::string densePath = tempPath("ComposerTest-dense.bin");
+    WriteSentenceModel(densePath, characters, nullptr);
+    ProjectKey::SentenceModel dense;
+    assert(dense.load(densePath));
+    assert(dense.tokenId(0x4E00) == 5 && !dense.tokenId(0x6400));
+    assert(dense.tokenId(0x9FFF) == 5 + 0x1600 && dense.tokenId(0x20000) == 6 + 0x1600);
+    assert(dense.load(sentencePath));
+    assert(!dense.tokenId(0x4E00) && !dense.tokenId(0x20000));
+    std::remove(densePath.c_str());
+  }
   assert(uniform->load(sentencePath));
   assert(!uniform->encode(ProjectKey::CharModel::CodePoints("候選人")));
   auto ids = [&](const ProjectKey::SentenceModel& model, const char* text) { return *model.encode(ProjectKey::CharModel::CodePoints(text)); };
   ProjectKey::SentenceModel::Cache cache;
   double single = uniform->log10Probabilities({ids(*uniform, "候選字")}, cache)[0];
   assert(std::abs(single - 4 * std::log10(1.0 / 9)) < 1e-4);
+  // The bound can use a cached parent to score the differing token, but
+  // must not launch a batch or allocate the unobserved suffix.
+  const auto alternative = ids(*uniform, "候選自字");
+  const auto computed = cache.computed;
+  const auto batches = ProjectKey::SentenceModel::inferenceStats().batches;
+  const double bound = uniform->cachedLog10Bound(alternative, cache);
+  assert(cache.computed == computed && ProjectKey::SentenceModel::inferenceStats().batches == batches);
+  assert(bound < 0 && bound >= uniform->log10Probabilities({alternative}, cache).front());
   std::vector<double> batched = uniform->log10Probabilities({ids(*uniform, "候選"), ids(*uniform, "候選字"), ids(*uniform, "自")}, cache);
   assert(std::abs(batched[1] - single) < 1e-6 && std::abs(batched[0] - 3 * std::log10(1.0 / 9)) < 1e-4);
   ProjectKey::SentenceModel::Cache fresh;
@@ -626,6 +682,38 @@ int main(int argc, char** argv) {
   favoring->log10Probabilities({ids(*favoring, "候選")}, favoringCache);
   assert(favoring->log10Next(ids(*favoring, "候選"), 2, ids(*favoring, "自")[0], favoringCache) >
          favoring->log10Next(ids(*favoring, "候選"), 2, ids(*favoring, "字")[0], favoringCache) + 3);
+  // A first token's odds need only [CLS], which load() read: a fresh cache runs no batch for them.
+  {
+    ProjectKey::SentenceModel::Cache start;
+    const auto batches = ProjectKey::SentenceModel::inferenceStats().batches;
+    assert(favoring->log10Next(ids(*favoring, "字"), 0, ids(*favoring, "自")[0], start) >
+           favoring->log10Next(ids(*favoring, "字"), 0, ids(*favoring, "字")[0], start) + 3);
+    assert(ProjectKey::SentenceModel::inferenceStats().batches == batches);
+  }
+  // Shared prefixes span several batches and exceed the cache. Every
+  // sentence score must still include each edge and the end token once.
+  {
+    const auto alphabet = ids(*favoring, "候選字自");
+    std::vector<std::vector<uint32_t>> paths;
+    for (int n = 0; n < 256; ++n) {
+      std::vector<uint32_t> path;
+      for (int shift = 0; shift < 8; shift += 2) path.push_back(alphabet[(n >> shift) & 3]);
+      paths.push_back(std::move(path));
+    }
+    paths.push_back({});
+    paths.push_back(paths.front());
+    ProjectKey::SentenceModel::Cache shared;
+    const auto scores = favoring->log10Probabilities(paths, shared);
+    for (size_t i = 0; i < paths.size(); ++i) {
+      ProjectKey::SentenceModel::Cache isolated;
+      double expected = 0;
+      for (size_t j = 0; j <= paths[i].size(); ++j) {
+        const auto next = j == paths[i].size() ? ProjectKey::SentenceModel::kEndToken : paths[i][j];
+        expected += favoring->log10Next(paths[i], j, next, isolated);
+      }
+      assert(std::abs(scores[i] - expected) < 1e-5);
+    }
+  }
   // 誓 is far down ㄕˋ, past the words the walk takes up at a place, so none of its paths has it: the
   // model, asked what it expects there, proposes it.
   std::string proposingPath = tempPath("ComposerTest-sentence-propose.bin");
@@ -677,7 +765,8 @@ int main(int argc, char** argv) {
   particleModel.reset();
   std::remove(particlePath.c_str());
   // ㄈㄨˋ ㄉㄜ˙: the word 附得 is a walk path cut before the model reads, and 負得 (得 for the walk's 的) is
-  // adopted after the paths. Proposed from 負得, 附得 is read on its own walk score, not taken for 負得.
+  // adopted after the paths. That takes the one round of proposals (kSentenceProposalRounds): 附得, proposed
+  // only from 負得, is not read.
   std::string cutPath = tempPath("ComposerTest-sentence-cut.bin");
   WriteSentenceModel(cutPath, {"負", "父", "復", "富", "副", "付", "附", "婦", "複", "覆", "赴", "的", "得", "地"}, "得");
   auto cutModel = std::make_shared<ProjectKey::SentenceModel>();
@@ -685,7 +774,7 @@ int main(int argc, char** argv) {
   Composer cut(lm, contextModel);
   cut.setSentenceModel(cutModel);
   type(cut, "zj42k7");
-  assert(cut.text() == "附得");
+  assert(cut.text() == "負得");
   cut.setSentenceModel(nullptr);
   cutModel.reset();
   std::remove(cutPath.c_str());
@@ -798,6 +887,32 @@ int main(int argc, char** argv) {
   for (uint64_t learned = 0; learned < ProjectKey::PersonalModel::kHalfLife; learned += 3) fading.learn("你好");
   assert(fading.blend(1e-4, ProjectKey::CharModel::kBoundary, c("我"), c("們")) == 1e-4);  // the 我們 typed once is gone
   assert(fading.blend(1e-4, ProjectKey::CharModel::kBoundary, c("你"), c("好")) > 1e-4);   // the 你好 typed often is not
+  // Grow through multiple probe-table sizes, then remove a batch with
+  // duplicates. All remaining counts and both backoff levels must survive.
+  ProjectKey::PersonalModel edited;
+  for (uint32_t i = 0; i < 1024; ++i) {
+    std::string word = "今天";
+    ProjectKey::AppendUtf8(word, 0x4e00 + i);
+    edited.learn(word);
+  }
+  assert(edited.counts().size() == 2050);
+  auto beforeForget = edited.version();
+  assert(edited.forget({"今天一", "今天一", "今天丁", "bad input"}));
+  assert(!edited.forget({"今天一", "今天丁"}));
+  assert(edited.version() == beforeForget + 1);
+  assert(edited.counts().size() == 2048);
+  auto score = [&](uint32_t next) { return edited.blend(0, c("今"), c("天"), next); };
+  assert(score(0x4e00) == 0 && score(0x4e01) == 0);
+  const double weight = 1022.0 / (1022 + ProjectKey::PersonalModel::kConfidence);
+  for (uint32_t i = 2; i < 1024; ++i) {
+    assert(std::abs(score(0x4e00 + i) - (2 - weight) * weight / 1022) < 1e-15);
+  }
+  assert(edited.save(personalPath));
+  assert(loaded.load(personalPath) && loaded.counts() == edited.counts());
+  edited.clear();
+  assert(edited.empty() && score(0x4e02) == 0);
+  edited.learn("今天一");
+  assert(edited.counts().size() == 4 && score(0x4e00) > 0);
   std::remove(personalPath.c_str());
   assert(loaded.load(personalPath) && loaded.empty());
 
@@ -1615,6 +1730,24 @@ int main(int argc, char** argv) {
     assert(z.text() == "github");
     assert(z.forgetLearnedWord(z.segments().front(), "github"));
     assert(z.text() == "GitHub");
+
+    // 7. typeKeys walks once, after the last key (#85): the same composition and candidates as walking after each.
+    for (bool abbreviated : {false, true}) {
+      for (const char* keys : {"ji3m/4github", "up next", "cp56", "su3ja", "ji3m/4githubej/ n m/4gitlab", "hello world"}) {
+        auto make = [&] {
+          auto composer = std::make_unique<ProjectKey::ZhuyinComposer>(
+              lm, nullptr, nullptr, Composer::kContextWeight, Composer::kTrigramWeight, nullptr, Composer::kCharWeight,
+              nullptr, abbreviated, false, false);
+          composer->setMixedConfig({mixed, isEng, /*englishEnabled=*/true, /*englishPhraseFirst=*/false});
+          return composer;
+        };
+        auto once = make(), each = make();
+        once->typeKeys(keys);
+        for (const char* k = keys; *k; k++) (*k == ' ') ? each->completeWithFirstTone() : each->typeReadingKey(*k);
+        assert(once->text() == each->text() && once->segments() == each->segments());
+        for (const ProjectKey::Segment& segment : once->segments()) assert(once->candidates(segment) == each->candidates(segment));
+      }
+    }
   }
 
   // #60: toneless-pinyin homophones ranked past kWordsPerNode (e.g. 寄 at #28 under ㄐㄧ*) must be

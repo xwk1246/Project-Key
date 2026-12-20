@@ -1,6 +1,7 @@
 // GTK and Qt share page placement and the rules for disabling incompatible controls.
 #undef NDEBUG
 #include <cassert>
+#include <cstring>
 #include <map>
 #include <string>
 #include "Rows.h"
@@ -12,6 +13,18 @@ int main() {
   // Use a private data directory. Checking or retrying must leave partial files intact.
   char temp[] = "/tmp/projectkey-rows-XXXXXX";
   assert(mkdtemp(temp) && setenv("XDG_DATA_HOME", temp, 1) == 0);
+  {
+    // 麥克風: 跟隨系統 saves nothing; a saved microphone stays chosen while it is unplugged.
+    Row listed{Row::kMicrophone, "Microphone", "麥克風", nullptr, {}, {}, "Dictation"};
+    const Row& plugged = MicrophoneChoice(listed, {"USB Mic", "Built-in"}, "Built-in");
+    assert(plugged.kind == Row::kChoice && !strcmp(plugged.key, "Microphone") && !strcmp(plugged.enabledWith, "Dictation"));
+    assert(plugged.values.size() == 3 && !*plugged.values[0] && !strcmp(plugged.values[2], "Built-in"));
+    assert(!strcmp(plugged.shown[0], "跟隨系統") && !strcmp(plugged.shown[1], "USB Mic"));
+    const Row& unplugged = MicrophoneChoice(listed, {"Built-in"}, "USB Mic");
+    assert(unplugged.values.size() == 3 && !strcmp(unplugged.values[2], "USB Mic"));
+    assert(MicrophoneChoice(listed, {}, "").values.size() == 1);
+    assert(!strcmp(plugged.values[1], "USB Mic"));  // still valid after the later rows were made
+  }
   {
     assert(setenv("XDG_CURRENT_DESKTOP", "/home/PRIVATE", 1) == 0);
     assert(setenv("XDG_SESSION_TYPE", "wayland", 1) == 0);

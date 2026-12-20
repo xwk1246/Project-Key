@@ -9,7 +9,7 @@
 #include <unordered_set>
 
 #include "model/CharModel.h"
-#include "common/PrivateFile.h"
+#include "model/LearningFile.h"
 #include "common/Utf8.h"
 
 namespace ProjectKey {
@@ -97,10 +97,8 @@ void UserChoices::rebuildNewWordsIndex() {
 }
 
 bool UserChoices::load(const std::string& path) {
-  std::ifstream file(Path(path));
-  std::error_code error;
-  // A file that exists but cannot be read (locked, no permission) keeps the entries, so the next save does not wipe it.
-  if (!file && std::filesystem::exists(Path(path), error)) return false;
+  LearningInput file;
+  if (!OpenLearningFile(path, file)) return false;
   entries_.clear();
   newWordsByReading_.clear();
   wordsByReading_.clear();
@@ -129,7 +127,7 @@ bool UserChoices::load(const std::string& path) {
 }
 
 bool UserChoices::save(const std::string& path) const {
-  return SavePrivateFile(path, [&](std::ostream& out) {
+  return SaveLearningFile(path, [&](std::ostream& out) {
     std::vector<const Entry*> ordered;
     ordered.reserve(entries_.size());
     for (const auto& [k, entry] : entries_) ordered.push_back(&entry);

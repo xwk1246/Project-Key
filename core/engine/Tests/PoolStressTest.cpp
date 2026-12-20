@@ -82,7 +82,24 @@ int main(int argc, char** argv) {
       ran[block]++;
       burn(work);
     };
-    ProjectKey::Pool::Shared().run(count, task);
+    if (random() % 2) {
+      ProjectKey::Pool::Shared().run(count, task);
+    } else {
+      // A burst (SentenceModel::run): stages in order, each chunk of each once, a stage begun only once the last is done.
+      const int stageCount = 1 + static_cast<int>(random() % 6);
+      ProjectKey::BurstStages stages(stageCount);
+      std::atomic<int> finished[8] = {};
+      ProjectKey::Pool::Shared().runBurst(1 + static_cast<int>(random() % 4), [&] {
+        for (int s = 0; s < stageCount; s++) {
+          stages.run(s, count, [&](int chunk) {
+            if (s > 0 && finished[s - 1].load() != count) missed++;  // started before the last stage was done
+            burn(work);
+            if (s == stageCount - 1) ran[chunk]++;
+            finished[s]++;
+          });
+        }
+      });
+    }
     for (int i = 0; i < count; i++) {
       int n = ran[i];
       if (n == 1) continue;
@@ -112,9 +129,16 @@ int main(int argc, char** argv) {
           int count = 2 + static_cast<int>(localRand() % 30);
           std::vector<std::atomic<int>> localRan(count);
           for (auto& a : localRan) a.store(0, std::memory_order_relaxed);
-          ProjectKey::Pool::Shared().run(count, [&](int idx) {
-            localRan[idx].fetch_add(1, std::memory_order_relaxed);
-          });
+          if (t % 2) {
+            ProjectKey::BurstStages stages(1);
+            ProjectKey::Pool::Shared().runBurst(4, [&] {
+              stages.run(0, count, [&](int chunk) { localRan[chunk].fetch_add(1, std::memory_order_relaxed); });
+            });
+          } else {
+            ProjectKey::Pool::Shared().run(count, [&](int idx) {
+              localRan[idx].fetch_add(1, std::memory_order_relaxed);
+            });
+          }
           for (int i = 0; i < count; i++) {
             if (localRan[i].load(std::memory_order_relaxed) != 1) concurrentErrors++;
           }

@@ -51,8 +51,10 @@ class ZhuyinComposer final : public GridComposer {
 
   KeyResult typeReadingKey(char key, bool singleSyllable = false) override;
   KeyResult completeWithFirstTone() override;
+  bool typeKeys(const std::string& keys) override;
   bool insertPunctuation(char key, bool control = false) override;
   bool hasPunctuation(char key, bool control = false) const override { return !punctuationReading(key, control).empty(); }
+  std::string punctuationReading(char key, bool control = false) const override;
   bool insertSymbols(const std::string& reading, const std::string& letters = "") override;
   bool insertLiteral(const std::string& text) override;
   bool backspace() override;
@@ -66,14 +68,20 @@ class ZhuyinComposer final : public GridComposer {
   void showSymbols() override;
   void endOpenSyllable() override;
 
+  void setTextBefore(const std::string& text) override;
   void clear() override;
   void setSentenceModel(std::shared_ptr<const SentenceModel> sentences) override;
   void setOpenWord(bool openWord) override { openWord_ = openWord; }
-  bool refinePending() const override { return decoder_.refinePending(); }
+  bool refinePending() const override { return decoder_.refinePending() && !refined_; }
   bool refine() override;
+  RefineJob refineJob() override;
+  void setProfile(Profile profile) override;
   void setUserChoices(std::shared_ptr<UserChoices> userChoices) override;
   bool forgetLearnedWord(const Segment& segment, const std::string& value, bool fromEnd = false) override;
   void setMixedConfig(ZhuyinMixedConfig config);
+  // For a composer that only retypes another's keys to read the result: clear() keeps the words it looked up,
+  // and it leaves the shared lexicon's pages and the allocator to the composer it serves.
+  void setScratch(bool scratch) { scratch_ = scratch; }
   // Inline English: a capital typed before the keys (Shift+P, then "roject"), and whether the composition ends
   // in an English word that Space can follow with another.
   void setLeadingCapital(char capital);
@@ -124,9 +132,8 @@ class ZhuyinComposer final : public GridComposer {
     MixedSlot mixed;
   };
 
-  std::string punctuationReading(char key, bool control) const;
   KeyResult insertPendingSyllable(const Formosa::Mandarin::BopomofoReadingBuffer& untoned,
-                                  const std::string& sylKeys, bool sylOverwritten);
+                                  const std::string& sylKeys, bool sylOverwritten, bool deferWalk = false);
   bool startsSyllable(char key) const;
   bool joinPrevious(const Formosa::Mandarin::BopomofoSyllable& toned,
                     const std::string& sylKeys, bool sylOverwritten);
@@ -140,11 +147,14 @@ class ZhuyinComposer final : public GridComposer {
   bool deleteReadingAfterCursor();
   Choices choices(const Segment& segment, bool fromEnd);
   void walk() override;
+  Lattice walkLattice() const;
+  void show(DecodeResult result);
 
   bool mixedActive() const;
   bool cachedIsEnglish(const std::string& text) const;
   std::optional<std::string> englishOf(const std::string& typed, char cap) const;
   bool isZhuyinOnly(const std::string& keys) const;
+  bool spellsSyllables(const std::string& keys, size_t through) const;
   std::string decodeSyllableReading(const std::string& keys) const;
   std::string decodeSyllableWord(const std::string& keys) const;
   std::string reorderedReading(std::string_view symbols, char tone) const;
@@ -155,12 +165,16 @@ class ZhuyinComposer final : public GridComposer {
   void applyMixedAlternatives(MixedSlot& slot, char cap) const;
   void recordMixedChoice(const MixedSlot& slot, const std::string& chosen) const;
   void clearMixedSlotDisplay(size_t index);
-  void reparseActiveRun();
+  void reparseActiveRun(bool forceWalk = false);
 
   std::shared_ptr<const CharModel> chars_;
   std::shared_ptr<const SentenceModel> sentences_;
+  // The sentence model's reranks (refine, refineJob), apart from the key walks' decoder_: a rerank can then run on
+  // another thread while keys are typed. Shared with a job, which can outlive the composer.
+  std::shared_ptr<LatticeDecoder> refiner_;
+  bool refined_ = false;   // segments_ are refiner_'s rerank
+  uint64_t revision_ = 0;  // of segments_, which a rerank done meanwhile must not replace
 
-  bool refining_ = false;
   bool openWord_ = false;
   bool abbreviated_;
   bool omitTones_;
@@ -192,6 +206,19 @@ class ZhuyinComposer final : public GridComposer {
   std::vector<SinglePick> recentSinglePicks_;
   std::vector<SentenceAlternative> sentenceAlternatives_;
   bool keepMemo_ = false;
+  bool scratch_ = false;
+  bool deferWalks_ = false;    // typeKeys walks once, after the last key
+  bool walkDeferred_ = false;
+  // What zhuyinFallbackCandidates retypes the keys with, and its last answer, which a redraw asks for again.
+  mutable std::unique_ptr<ZhuyinComposer> fallback_;
+  struct FallbackWords {
+    std::string keys;
+    bool includeMultiSegment = false;
+    // The user choices' version, standing in for userModel_, which has none: picks teach both.
+    uint64_t learned = 0;
+    std::vector<std::string> words;
+  };
+  mutable std::optional<FallbackWords> fallbackWords_;
 };
 
 }  // namespace ProjectKey

@@ -1,9 +1,9 @@
 Project Key: dictionary and context models
 
-The program is under the MIT License. The data files below are distributed
-with it under their own licenses. They are separate files the program reads at
-run time; each can be replaced or removed, and the program falls back to
-McBopomofo's dictionary and ranking without them.
+The program is under the MIT + NO CLAUDE License (MITNC-1.0). The data files
+below are distributed with it under their own licenses. They are separate files
+the program reads at run time; each can be replaced or removed, and the program
+falls back to McBopomofo's dictionary and ranking without them.
 
 bigram.bin, chars.bin
   Word and character n-gram statistics trained on a Taiwan Traditional Chinese
@@ -158,9 +158,9 @@ data.txt
 
 Project Key：詞庫與上下文模型
 
-程式本身以 MIT 授權發布。以下資料檔隨程式散布，各有自己的授權。它們是程式執
-行時讀取的獨立檔案，可以替換或移除；沒有它們時，程式改用 McBopomofo 的詞庫
-與排序。
+程式本身以 MIT + NO CLAUDE License（MITNC-1.0）授權發布。以下資料檔隨程式
+散布，各有自己的授權。它們是程式執行時讀取的獨立檔案，可以替換或移除；沒有
+它們時，程式改用 McBopomofo 的詞庫與排序。
 
 bigram.bin、chars.bin
   由臺灣繁體中文混合語料（約 1.64 億字）訓練之詞與字元 n-gram 統計模型，來源

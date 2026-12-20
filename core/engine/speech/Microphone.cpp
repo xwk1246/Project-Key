@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cmath>
 #include <mutex>
+#include <string_view>
 
 #include "speech/Dictation.h"
 
@@ -22,15 +23,18 @@
 namespace ProjectKey {
 
 struct Microphone::Device {
+  ma_context context;
   ma_device device;
   std::mutex mutex;
   std::vector<float> samples;
   size_t limit = 0;
   int sampleRate = 0;
   std::atomic<float> level{0};
+  bool contextReady = false;
   bool opened = false;
   ~Device() {
     if (opened) ma_device_uninit(&device);
+    if (contextReady) ma_context_uninit(&context);
   }
 
   static void Received(ma_device* device, void*, const void* input, ma_uint32 frames) {
@@ -48,7 +52,27 @@ struct Microphone::Device {
 Microphone::Microphone() = default;
 Microphone::~Microphone() = default;
 
-bool Microphone::start(int sampleRate) {
+// PulseAudio's (and PipeWire's) monitor sources record what the speakers play: not microphones.
+static bool IsMonitor(const ma_context& context, const ma_device_info& info) {
+  return context.backend == ma_backend_pulseaudio && std::string_view(info.id.pulse).ends_with(".monitor");
+}
+
+std::vector<std::string> Microphone::Names() {
+  ma_context context;
+  if (ma_context_init(nullptr, 0, nullptr, &context) != MA_SUCCESS) return {};
+  std::vector<std::string> names;
+  ma_device_info* captures = nullptr;
+  ma_uint32 count = 0;
+  if (ma_context_get_devices(&context, nullptr, nullptr, &captures, &count) == MA_SUCCESS) {
+    for (ma_uint32 i = 0; i < count; i++) {
+      if (!IsMonitor(context, captures[i])) names.push_back(captures[i].name);
+    }
+  }
+  ma_context_uninit(&context);
+  return names;
+}
+
+bool Microphone::start(int sampleRate, const std::string& name) {
   device_.reset();
   auto device = std::make_unique<Device>();
   device->limit = static_cast<size_t>(sampleRate) * kDictationLimit.count();
@@ -60,7 +84,16 @@ bool Microphone::start(int sampleRate) {
   config.sampleRate = static_cast<ma_uint32>(sampleRate);
   config.dataCallback = Device::Received;
   config.pUserData = device.get();
-  if (ma_device_init(nullptr, &config, &device->device) != MA_SUCCESS) return false;
+  if (ma_context_init(nullptr, 0, nullptr, &device->context) != MA_SUCCESS) return false;
+  device->contextReady = true;
+  ma_device_info* captures = nullptr;
+  ma_uint32 count = 0;
+  if (!name.empty() && ma_context_get_devices(&device->context, nullptr, nullptr, &captures, &count) == MA_SUCCESS) {
+    for (ma_uint32 i = 0; i < count; i++) {
+      if (name == captures[i].name) config.capture.pDeviceID = &captures[i].id;
+    }
+  }
+  if (ma_device_init(&device->context, &config, &device->device) != MA_SUCCESS) return false;
   device->opened = true;
   if (ma_device_start(&device->device) != MA_SUCCESS) return false;
   device_ = std::move(device);

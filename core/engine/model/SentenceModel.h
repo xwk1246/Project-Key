@@ -7,6 +7,7 @@
 
 #include "common/ScratchBuffer.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -18,6 +19,15 @@
 #include "MemoryMappedFile.h"
 
 namespace ProjectKey {
+
+// A rerank run in the background (RefineCoordinator) goes stale once a newer one starts: the model then stops it
+// before its next batch, or within one after any two layers, by throwing Cancelled.
+struct CancelToken {
+  const std::atomic<uint64_t>* active = nullptr;
+  uint64_t generation = 0;
+  bool isStale() const { return active && active->load(std::memory_order_acquire) != generation; }
+};
+struct Cancelled {};
 
 class SentenceModel {
  public:
@@ -41,8 +51,18 @@ class SentenceModel {
   // schedule them like the thread that waits on them. Set it before the first call to a model.
   static void SetWorkerStart(void (*start)());
 
+  std::optional<uint32_t> tokenId(uint32_t codePoint) const;
   // Token ids for Han characters, or nullopt when one is outside the vocabulary.
   std::optional<std::vector<uint32_t>> encode(const std::vector<uint32_t>& codePoints) const;
+
+  // Per calling thread, for replay tools. A batch can contain many new prefixes.
+  struct InferenceStats {
+    size_t batches = 0, prefixes = 0;
+  };
+  static InferenceStats& inferenceStats() {
+    static thread_local InferenceStats stats;
+    return stats;
+  }
 
   struct Node {
     uint32_t slot = UINT32_MAX;       // index into Cache's key/value/output slabs
@@ -50,13 +70,14 @@ class SentenceModel {
     const Node* parent = nullptr;
     int position = 0;
     unsigned used = 0;  // the call that last read it
+    bool ephemeral = false;  // speculative branch (proposals/following): evicted before persistent prefixes
   };
-  // Prefix of token ids -> its last position's state. Past kCacheSize, the nodes the last call
-  // did not read go (with their descendants, which it did not read either), then, during a call, the
-  // ones no sentence it has still to read needs (log10Probabilities).
+  // Prefix of token ids -> its last position's state. Before a batch would take it past
+  // kCacheSize + 32 nodes, the ones no sentence the call has still to read needs go, the
+  // longest unread first, only until there is room (log10Probabilities).
   struct Cache {
     struct Scratch {
-      std::vector<float> x, a, qkv, attended, out, hidden, weights, tokRow;
+      std::vector<float> x, a, out, hidden, weights, tokRow;
       ScratchBuffer<float> all, widened;
     };
     std::unordered_map<std::u32string, Node> nodes;
@@ -69,6 +90,7 @@ class SentenceModel {
     Scratch scratch;
     unsigned call = 0;
     size_t computed = 0;  // nodes run, for measurements
+    const CancelToken* cancel = nullptr;  // while a background rerank reads through the cache
     void clear() {
       nodes.clear();
       ScratchBuffer<float>().swap(keySlab);
@@ -78,8 +100,6 @@ class SentenceModel {
       ScratchBuffer<float>().swap(scratch.widened);
       std::vector<float>().swap(scratch.x);
       std::vector<float>().swap(scratch.a);
-      std::vector<float>().swap(scratch.qkv);
-      std::vector<float>().swap(scratch.attended);
       std::vector<float>().swap(scratch.out);
       std::vector<float>().swap(scratch.hidden);
       std::vector<float>().swap(scratch.weights);
@@ -97,14 +117,21 @@ class SentenceModel {
   static constexpr size_t kCacheSize = 256;
 #endif
 
-  // log10 P(sentence, then its end) for each encoded sentence.
-  std::vector<double> log10Probabilities(const std::vector<std::vector<uint32_t>>& sentences, Cache& cache) const;
+  // log10 P(sentence, then its end) for each encoded sentence. Set `ephemeral` for speculative
+  // branches (proposals / candidate re-ranking) so they are evicted before persistent prefixes.
+  std::vector<double> log10Probabilities(const std::vector<std::vector<uint32_t>>& sentences, Cache& cache,
+                                         bool ephemeral = false) const;
   // log10 P(token | the sentence's first `length` tokens), from what log10Probabilities left in the cache
   // for that sentence: one dot product, so the composer can ask of every character a syllable could be.
   // The sentence is read again when the cache no longer has it; NaN past the model's context.
   double log10Next(const std::vector<uint32_t>& sentence, size_t length, uint32_t token, Cache& cache) const;
 
+  // Score only edges whose parent is cached. With a normalized softmax the
+  // remaining conditional probabilities cannot increase this log score.
+  double cachedLog10Bound(const std::vector<uint32_t>& sentence, Cache& cache) const;
+
  private:
+  double cachedNext(const Node& node, uint32_t token, Cache& cache) const;
   struct WeightMatrix {
     int rows = 0;
     int cols = 0;
@@ -120,7 +147,12 @@ class SentenceModel {
 
   bool loadFp16(const uint8_t* base, size_t size);
   bool loadInt8(const uint8_t* base, size_t size);
-  void run(Node* const* nodes, const uint32_t* tokens, int rows, Cache& cache) const;
+  // False when the cache's CancelToken went stale part way: the nodes' states are then incomplete.
+  bool run(Node* const* nodes, const uint32_t* tokens, int rows, Cache& cache) const;
+  void assignSlots(Node* const* nodes, int rows, Cache& cache) const;
+  // The cache's [CLS] node, copied from what load() read: every composition starts there.
+  Node& root(Cache& cache) const;
+  void computeRoot();
   void matMul(const float* x, int rows, const WeightMatrix& weight, const std::vector<float>& bias, float* y,
               ScratchBuffer<float>* scratch) const;
   void matMulTransposedSlice(const float* x, int rows, const WeightMatrix& weight, int fromRow, int countRows, float* y,
@@ -132,10 +164,15 @@ class SentenceModel {
   uint32_t formatVersion_ = 0;
   uint32_t flags_ = 0;
   float selfNormLogZ_ = 0.0f;
+  void indexTokens(const std::vector<uint32_t>& codePoints);
+  std::vector<uint16_t> hanIds_;  // U+4E00 to U+9FFF, UINT16_MAX means absent
   std::vector<std::pair<uint32_t, uint32_t>> ids_;  // sorted (code point, token id)
   WeightMatrix tokenEmbedding_;
   std::vector<float> positionEmbedding_, lnfW_, lnfB_;
   std::vector<Layer> blocks_;
+  std::vector<float> rootKeys_, rootOutput_;
+  std::vector<uint16_t> rootValues_;
+  float rootLogSum_ = 0;
 
 };
 

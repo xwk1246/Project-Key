@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the Fcitx5 addon and the settings windows into build/ with CMake and
-# Ninja, and runs the engine and controller tests. Needs the packages listed in
+# Ninja (test.sh runs the tests). Needs the packages listed in
 # README.md. The McBopomofo engine and dictionary
 # (MIT) are fetched at a pinned commit into build/. Install with
 #   sudo cmake --install build
@@ -31,26 +31,6 @@ fi
 cmake -S . -B $BUILD -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DMCBOPOMOFO="$PWD/$MCB" \
   ${PROJECTKEY_LLAMA:+-DPROJECTKEY_LLAMA="$PROJECTKEY_LLAMA"} >/dev/null
 cmake --build $BUILD
-# ControllerTest tests 日 only with japanese.txt beside the dictionary it is given, as the addon finds them.
-TRAINED=../../tools/bigram-trainer/.cache
-if [ -f "$TRAINED/japanese.txt" ]; then
-  ln -sf "$PWD/../../core/data/japanese-context.bin" "$MCB/Source/Data/japanese-context.bin"
-  ln -sf "$PWD/../../core/data/japanese-sentence.bin" "$MCB/Source/Data/japanese-sentence.bin"
-  ln -sf "$PWD/../../core/data/JAPANESE-SENTENCE-NOTICE.txt" "$MCB/Source/Data/JAPANESE-SENTENCE-NOTICE.txt"
-  ln -sf "$PWD/../../core/data/jmnedict.tsv" "$MCB/Source/Data/jmnedict.tsv"
-  ln -sf "$PWD/../../core/data/JMNEDICT-NOTICE.txt" "$MCB/Source/Data/JMNEDICT-NOTICE.txt"
-  ln -sf "$PWD/../../core/data/japanese-postal.txt" "$MCB/Source/Data/japanese-postal.txt"
-  for file in japanese.txt japanese-bigram.bin japanese-readings.tsv; do ln -sf "$PWD/$TRAINED/$file" "$MCB/Source/Data/$file"; done
-else
-  echo "no $TRAINED/japanese.txt: testing without 日"
-fi
-for test in ComposerTest ControllerTest; do
-  "$BUILD/$test" "$MCB/Source/Data/data.txt"
-done
-"$BUILD/RowsTest"
-"$BUILD/DictationShortcutTest"
-"$BUILD/PoolStressTest" 5
-sh ./test-profile.sh
 ADDON_CXXLIB=$(cxxlib $BUILD/projectkey.so)
 if [ -n "$FCITX_CXXLIB" ] && [ "$ADDON_CXXLIB" != "$FCITX_CXXLIB" ]; then
   echo "warning: Fcitx5 uses $FCITX_CXXLIB but projectkey.so uses $ADDON_CXXLIB: Fcitx5 won't be able to load it" >&2

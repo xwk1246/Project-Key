@@ -53,12 +53,34 @@ bool Controller::proofVisible() const {
 void Controller::showPanel(PanelContent content) {
   content.gridAligned = content.expanded || env_.settings->flag(Setting::kRowWidth);
   content.vertical = env_.settings->flag(Setting::kVertical);
+  if (sameComposition_ && panel_ == content) return;
   panel_ = content;
   client_.showPanel(content);
 }
 
+void Controller::fillGrid(PanelContent& content) {
+  int row = rowOf(selection_), rows = static_cast<int>(rowStarts_.size());
+  // Collapsed: the selection's row. Expanded: up to kExpandedRows rows, scrolled to the selection.
+  int first = row, shown = 1;
+  if (env_.settings->flag(Setting::kVertical)) expanded_ = false;  // a column has no grid to unfold
+  if (expanded_) {
+    firstRow_ = std::max(std::min(firstRow_, row), row - kExpandedRows + 1);
+    first = firstRow_;
+    shown = std::min(kExpandedRows, rows - first);
+  }
+  for (int r = first; r < first + shown; r++) {
+    std::vector<std::string> cells;
+    for (int i = rowStarts_[r]; i < rowEnd(r); i++) cells.push_back(candidates_[i]);
+    content.rows.push_back(std::move(cells));
+  }
+  content.selectedRow = row - first;
+  content.selection = selection_ - rowStarts_[row];
+  if (rows > 1) content.pageLabel = std::to_string(row + 1) + "/" + std::to_string(rows);
+  content.expanded = expanded_;
+}
+
 void Controller::hidePanel() {
-  associated_.clear();
+  associated_ = false;
   rowSegment_.reset();
   pinnedRow_.reset();
   toast_.clear();
@@ -303,7 +325,7 @@ void Controller::refresh() {
   } else if (!japanese_ && !romanized() && !roman_.preferred) {
     shownInApp.pendingZhuyin = openUnits + static_cast<uint32_t>(reading.size());
   }
-  client_.setComposition(shownInApp);
+  if (!sameComposition_) client_.setComposition(shownInApp);
   replacing_ = 0;
 
   // The words there in a row without digits (selectedRow -1): those keys still type
@@ -428,25 +450,8 @@ void Controller::refresh() {
   }
   if (showsProof && !choosing_) content.keyHint = hintApart ? env_.shiftTabKeycap : env_.tabKeycap;  // Tab sends it
   if (choosing_) {
-    int row = rowOf(selection_), rows = static_cast<int>(rowStarts_.size());
-    // Collapsed: the selection's row. Expanded: up to kExpandedRows rows, scrolled to the selection.
-    int first = row, shown = 1;
-    if (env_.settings->flag(Setting::kVertical)) expanded_ = false;  // a column has no grid to unfold
-    if (expanded_) {
-      firstRow_ = std::max(std::min(firstRow_, row), row - kExpandedRows + 1);
-      first = firstRow_;
-      shown = std::min(kExpandedRows, rows - first);
-    }
-    for (int r = first; r < first + shown; r++) {
-      std::vector<std::string> cells;
-      for (int i = rowStarts_[r]; i < rowEnd(r); i++) cells.push_back(candidates_[i]);
-      content.rows.push_back(std::move(cells));
-    }
-    content.selectedRow = row - first;
+    fillGrid(content);
     content.labels = SelectionKeys(*env_.settings);
-    content.selection = selection_ - rowStarts_[row];
-    if (rows > 1) content.pageLabel = std::to_string(row + 1) + "/" + std::to_string(rows);
-    content.expanded = expanded_;
     if (excludeConfirm_ || !notice_.empty()) {  // in the proof row, as the Tab hint is
       std::string text = excludeConfirm_ ? "按 " + env_.deleteKeycap + " 排除「" + candidates_[selection_] + "」，之後不再出現" : notice_;
       content.segments = {text};

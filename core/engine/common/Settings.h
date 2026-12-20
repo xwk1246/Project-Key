@@ -90,8 +90,15 @@ enum class Setting {
   kMixedInput,          // 中英混打: inline English and mixed Chinese+English words (USB線, CP值, GitHub) while typing Chinese
   kJapanesePrivate,      // Disable learning, typing statistics and reconversion in Japanese.
   kJapaneseTraditional,  // Show kana until explicit conversion.
+  kShiftSide,            // 切換語言的 Shift, with kShiftToggle on: the ShiftKey whose tap switches; the other side's taps do not
+  kHalfWidthPunctuation,  // 半形標點: in 中, a mark with a half-width form (HalfWidthPunctuation) goes into the composition in that form
+  kCjkSpacing,           // 中英間加空格: what a composition sends in 中 has a space between Han and ASCII letters or digits (CjkSpaced)
   kCount,               // not a setting: how many there are, for a platform that registers every default
 };
+
+// Setting::kShiftSide's values, and which Shift a platform reports (Controller::handleShift); kEither when it
+// cannot tell, which any kShiftSide takes.
+enum class ShiftKey { kEither, kLeft, kRight };
 
 // The folder, under the platform's user data, of the speech model Setting::kSpeechModel names; the
 // settings windows download it from <folder>-YYYY-MM-DD releases.

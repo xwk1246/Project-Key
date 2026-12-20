@@ -67,7 +67,7 @@ class Window {
   // The wheel over it: notches, down positive.
   std::function<void(int notches)> scrolled;
   // Shown only once the app has told its caret, not at the corner of its window.
-  bool needsCaret = false;
+  bool needsCaret = true;
   int minimumSurfaceWidth = 0, minimumSurfaceHeight = 0;  // Wayland only: transparent room beyond the frame
   Frame frame;
   // The parent draws the row. Only its rounded backdrop belongs to this window.

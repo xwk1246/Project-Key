@@ -340,14 +340,15 @@ void TestPksmV2AndLearnGuard(std::shared_ptr<Lexicon> lm) {
   assert(sFp16[0] > sFp16[1] + 2.0 && sInt8[0] > sInt8[1] + 2.0);
   assert(std::abs(sFp16[0] - sInt8[0]) < 0.2 && std::abs(sFp16[1] - sInt8[1]) < 0.2);
 
-  // Non-multiple dimensions (embd=40, vocab=23, layers=2) + a batch of 37 positions (runs of 32 and 5) against scalar GPT-2 reference.
-  {
+  // Compare two layers and 37 positions (runs of 32 and 5) with scalar GPT-2.
+  // At width 136 even four workers get full 32-column strips plus a tail.
+  for (uint32_t oEmbd : {40u, 136u}) {
     const std::vector<std::string> oddChars = {
         "候", "選", "字", "自", "今", "天", "好", "日", "一",
         "二", "三", "四", "五", "六", "七", "八", "九", "十",
     };
     const uint32_t oVocab = 5 + static_cast<uint32_t>(oddChars.size());  // 23 (non-multiple of 8/16)
-    const uint32_t oLayers = 2, oHeads = 2, oEmbd = 40, oContext = 32;   // embd=40, 3*40=120
+    const uint32_t oLayers = 2, oHeads = 2, oContext = 32;
     std::vector<uint32_t> oCps(5, 0);
     for (const std::string& ch : oddChars) oCps.push_back(ProjectKey::CharModel::CodePoints(ch)[0]);
 

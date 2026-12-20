@@ -18,16 +18,6 @@ bool HasToneKey(const IComposer& composer, const std::string& keys) {
   return std::any_of(keys.begin(), keys.end(), [&](char key) { return composer.isToneKey(key); });
 }
 
-void TypeKeys(IComposer& composer, const std::string& keys) {
-  for (char key : keys) {
-    if (key == ' ') {
-      composer.completeWithFirstTone();
-    } else {
-      composer.typeReadingKey(key);
-    }
-  }
-}
-
 // Whether the `length` bytes that end `before` begin a word: not the end of Osaka, whose O's Shift cut the English run.
 bool WordStarts(const std::string& before, size_t length) {
   return before.size() <= length || !std::isalnum(static_cast<unsigned char>(before[before.size() - length - 1]));
@@ -161,10 +151,12 @@ void Controller::handleCapsLock(std::optional<bool> on) {
   }
 }
 
-void Controller::handleShift(bool down) {
+void Controller::handleShift(bool down, ShiftKey key) {
   if (down) dictation_.interrupt();
-  // A Shift tap switches between enabled languages.
-  if (!SwitchesMode(*env_.settings, Setting::kShiftToggle)) {
+  // A Shift tap switches between enabled languages; the other side's, with one side chosen, is only a Shift.
+  int side = env_.settings->get(Setting::kShiftSide);
+  bool switches = side == static_cast<int>(ShiftKey::kEither) || key == ShiftKey::kEither || static_cast<int>(key) == side;
+  if (!SwitchesMode(*env_.settings, Setting::kShiftToggle) || !switches) {
     shiftAlone_ = false;
   } else if (down) {
     shiftAlone_ = true;
@@ -265,7 +257,7 @@ std::optional<Controller::RunOffer> Controller::englishRunOffer() {
   size_t spaces = 0;
   std::string keys = ZhuyinAtEnd(*composer_, englishRun_, &spaces);
   if (HasToneKey(*composer_, keys)) {
-    TypeKeys(*composer_, keys);
+    composer_->typeKeys(keys);
     std::string text = composer_->text();
     composer_->clear();
     return RunOffer{InputMode::kChinese, keys, spaces, text};
@@ -329,12 +321,14 @@ void Controller::trackZhuyin(const KeyEvent& event) {
     capital_ = c;
     zhuyinKeys_.clear();
     zhuyinEdited_ = false;
+    dropMandarin();
     return;
   }
   if (composer_->isEmpty()) {
     if (!typing || !zhuyinKeys_.empty()) capital_ = 0;
     zhuyinKeys_.clear();
     zhuyinEdited_ = false;
+    dropMandarin();
   }
   // Opening the candidates and moving among them changes nothing; any other key
   // (Backspace, arrows in the text, picking) edits the composition apart from the keys.
@@ -377,10 +371,14 @@ std::vector<std::pair<std::string, std::string>> Controller::englishTyped() {
   std::vector<std::pair<std::string, std::string>> found;
   if (zhuyinEdited_ || japanese_ || !env_.settings->flag(Setting::kZhuyinToEnglish)) return found;
   auto wordsOf = [&](const std::string& keys) {
-    IComposer& words = mandarin();
-    TypeKeys(words, keys);
+    IComposer& words = mandarin();  // first: it drops mandarinWords_ when they are out of date
+    for (const auto& [typed, text] : mandarinWords_) {
+      if (typed == keys) return text;
+    }
+    words.typeKeys(keys);
     std::string text = words.text();
     words.clear();
+    mandarinWords_.emplace_back(keys, text);
     return text;
   };
   // A capital the app typed begins the composition, not the letters.
@@ -434,7 +432,7 @@ std::optional<std::pair<InputMode, std::string>> Controller::compositionOffer() 
   if (!keepsTones()) return std::nullopt;
   IComposer& chinese = mandarin();
   if (!HasToneKey(chinese, zhuyinKeys_) || ZhuyinAtEnd(chinese, zhuyinKeys_, nullptr) != zhuyinKeys_) return std::nullopt;
-  TypeKeys(chinese, zhuyinKeys_);
+  chinese.typeKeys(zhuyinKeys_);
   std::string text = chinese.text();
   chinese.clear();
   return std::pair{InputMode::kChinese, text};
@@ -465,7 +463,7 @@ bool Controller::convertComposition() {
   if (offer->first == InputMode::kJapanese) {
     JapaneseComposer::InsertKana(*composer_, kana);
   } else {
-    TypeKeys(*composer_, keys);
+    composer_->typeKeys(keys);
   }
   zhuyinKeys_ = keys;
   refresh();
@@ -498,7 +496,7 @@ bool Controller::convertEnglishRun() {
     refresh();
     return true;
   }
-  TypeKeys(*composer_, offer->keys);
+  composer_->typeKeys(offer->keys);
   // The keys of an earlier composition, ended by a commit that kept them, are not behind this one.
   zhuyinKeys_.clear();
   zhuyinEdited_ = true;
@@ -510,7 +508,7 @@ bool Controller::convertEnglishRun() {
 }
 
 bool Controller::willHandleTab(bool shift) const {
-  if (!env_.lm || !associated_.empty()) return false;
+  if (!env_.lm || associated_) return false;
   const bool inEnglish = EnglishModeActive(env_) &&
                          (!composer_->isEmpty() || SwitchesMode(*env_.settings, Setting::kShiftToggle) ||
                           SwitchesMode(*env_.settings, Setting::kCapsLockToggle));
@@ -590,8 +588,21 @@ std::string Controller::japaneseText(const std::string& kana) const {
 }
 
 IComposer& Controller::mandarin() {
-  if (!mandarin_) mandarin_ = makeMandarin();
+  // Its lookups and words follow what was learned: picks and forgetting in the choices, commits in the counts.
+  const auto& choices = RomanizationOf(spec_.keyboardLayout) != Romanization::kNone ? env_.pinyinUserChoices
+                                                                                     : env_.userChoices;
+  std::pair<uint64_t, uint64_t> learned{choices ? choices->version() : 0, env_.personal ? env_.personal->version() : 0};
+  if (std::exchange(mandarinLearned_, learned) != learned) dropMandarin();
+  if (!mandarin_) {
+    mandarin_ = makeMandarin();
+    if (auto* zhuyin = dynamic_cast<ZhuyinComposer*>(mandarin_.get())) zhuyin->setScratch(true);
+  }
   return *mandarin_;
+}
+
+void Controller::dropMandarin() {
+  mandarin_.reset();
+  mandarinWords_.clear();
 }
 
 bool Controller::offersJapanese() const {

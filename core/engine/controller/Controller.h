@@ -30,14 +30,16 @@ class Controller {
   // Without personal, it neither ranks by nor learns from Environment::personal (for an app
   // that could read what the user typed elsewhere back from the candidates).
   Controller(Environment& environment, Client& client, bool personal = true);
+  ~Controller();
 
   // A key press; true when the input method takes it, false when the app should.
   bool handleKey(const KeyEvent& event);
   // Pure in-memory check of whether a plain or shifted Tab may be consumed right now
   // (used by macOS's CGEventTap to avoid IPC on unrelated Tabs).
   bool willHandleTab(bool shift) const;
-  // Shift pressed or released: a press and release with no key in between switches 中/英.
-  void handleShift(bool down);
+  // Shift pressed or released: a press and release with no key in between switches 中/英, when it is
+  // the side Setting::kShiftSide allows.
+  void handleShift(bool down, ShiftKey key = ShiftKey::kEither);
   // Caps Lock pressed: switches 中/英 when Setting::kCapsLockToggle is on, or updates the A/a case indicator when off.
   void setCapsLock(bool on) { env_.capsLock = on; }
   void handleCapsLock(std::optional<bool> on = std::nullopt);
@@ -90,9 +92,15 @@ class Controller {
   // Deferred reranking (Composer::setDeferredRerank), for a front end that can change the composition
   // after a key: once it has shown a key's result and refinePending() holds, it calls refine(), which
   // shows the composition again if the sentence model changed it. The next key refines first by itself.
+  // Once the front end sets Environment::refines' post, refine() queues the rerank in the background instead,
+  // and its result shows when post has RefineCoordinator::deliver() called: the keys that only type, delete
+  // or move in the composition no longer wait for it, and those that send text wait kRefineJoinLimit at most.
   void setDeferredRerank(bool deferred);
   bool refinePending() const { return composer_->refinePending(); }
   void refine();
+  // Drops this controller's rerank, queued, running or done but not shown, where it is not to show (a field out of
+  // focus); refinePending() stays, so the next refine() or Enter reranks the composition anew.
+  void dropRefine() { env_.refines->drop(std::exchange(refineGeneration_, 0)); }
 
   bool isComposing() const { return !composer_->isEmpty(); }
   // A syllable is still being typed: Space gives it tone 1.
@@ -163,6 +171,13 @@ class Controller {
   // 中's composer, made with the settings makeComposer last read.
   std::unique_ptr<IComposer> makeMandarin() const;
   std::unique_ptr<IComposer> mandarin_;
+  // What mandarin() made of keys typed before English in this composition (englishTyped), which every redraw
+  // asks for again while the English goes on.
+  std::vector<std::pair<std::string, std::string>> mandarinWords_;
+  // The user choices' and personal counts' versions mandarin_ and mandarinWords_ were made with.
+  std::pair<uint64_t, uint64_t> mandarinLearned_;
+  // A new composition reads the models anew: picks and learning since the last one may change mandarin()'s words.
+  void dropMandarin();
   // composer_ as the engine it is, for what only that engine does; null while it is another.
   ZhuyinComposer* zhuyinComposer() const;
   PinyinComposer* pinyinComposer() const;
@@ -229,6 +244,8 @@ class Controller {
   int rowOf(int index) const;
   int rowEnd(int row) const;
   int indexInRow(int row, int column) const;
+  // The rows of candidates_ the panel shows, the selection's row labeled, as rowStarts_ packs them.
+  void fillGrid(PanelContent& content);
   size_t defaultSegment() const;
   // Pinyin advances through unconfirmed words until the user explicitly moves the cursor.
   bool choosingPrefix() const;
@@ -264,16 +281,28 @@ class Controller {
   // 送出整句: the sentence as the proof row has it, guesses for syllables still shown as Zhuyin, as Tab sends it.
   void commitSentence();
   // Commits `text`, the composition as Enter or Tab sends it, then offers the phrases that commonly
-  // follow its last word in a row of their own (Setting::kAssociatedPhrases).
+  // follow its last word as a candidate list of their own (Setting::kAssociatedPhrases).
   void commitWithAssociated(const std::string& text);
-  // While that row shows: Shift with a digit, or a keypad digit as Setting::kKeypadPicks says, commits that
-  // phrase, and Escape closes the row; true for those. Any other key closes the row and goes on (false).
+  // While that list shows: Shift with a digit, or a keypad digit as Setting::kKeypadPicks says, commits that
+  // phrase of the labeled row; ↓↑ and the page keys go through its rows as the candidates' do, and Escape
+  // folds the grid, then closes the list; true for those. Any other key closes the list and goes on (false).
   bool handleAssociated(const KeyEvent& event);
-  void pickAssociated(int index);
-  std::vector<std::string> associated_;  // the row's phrases, while it shows
+  void pickAssociated(int index);  // an index into candidates_
+  void showAssociated();
+  bool associated_ = false;  // candidates_ holds those phrases, while they show
   // Text the composition put in the document, for what the user typed (Environment::personal).
   void learn(const std::string& committed);
   void rememberCommitted(const std::string& text);
+  // What a composition made, sent to the app and remembered as sent: in 中, spaced (Setting::kCjkSpacing), also
+  // from the text it sent just before, while the caret has stayed after it. learn() takes it as the composition had it.
+  void sendComposed(const std::string& text);
+  // The rerank of the composition as shown, before its text is sent: whether that changed it.
+  bool settleRefine();
+  bool submitRefine();
+  void onRefineReady(RefineCoordinator::Apply apply);
+  void showRefined(const std::vector<Segment>& shown);
+  uint64_t refineGeneration_ = 0;  // of the background rerank of the composition as shown, while current
+  std::optional<std::chrono::steady_clock::time_point> keyDeadline_;  // of settleRefine's waits, in handleKey
   void refresh();
   // A romanization's composition: the syllables as their letters, spaced apart, but the words
   // picked from the candidates and punctuation as they are; the proof row has the sentence.
@@ -319,6 +348,7 @@ class Controller {
     std::string page;
   };
   std::optional<PinnedRow> pinnedRow_;
+  bool sameComposition_ = false;  // refresh() after a rerank that left the segments as shown: the panel only, if it changed
   std::string shown_;  // the composition as last shown, pending reading included
   struct ComposerSpec {
     bool personal = true;

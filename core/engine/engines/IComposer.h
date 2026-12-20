@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -37,8 +38,16 @@ class IComposer {
   // Editing operations.
   virtual KeyResult typeReadingKey(char key, bool singleSyllable = false) = 0;
   virtual KeyResult completeWithFirstTone() = 0;
+  // Types keys one after another, Space ending a syllable with the first tone; false if any was not a reading key.
+  virtual bool typeKeys(const std::string& keys) {
+    bool valid = true;
+    for (char key : keys) valid = (key == ' ' ? completeWithFirstTone() : typeReadingKey(key)) != KeyResult::kInvalid && valid;
+    return valid;
+  }
   virtual bool insertPunctuation(char key, bool control = false) = 0;
   virtual bool hasPunctuation(char key, bool control = false) const = 0;
+  // The reading of the marks a punctuation key types, as the language model has them; empty for none.
+  virtual std::string punctuationReading(char key, bool control = false) const = 0;
   virtual bool insertSymbols(const std::string& reading, const std::string& letters = "") = 0;
   virtual bool insertLiteral(const std::string& text) = 0;
   virtual bool backspace() = 0;
@@ -63,6 +72,12 @@ class IComposer {
   virtual void setOpenWord(bool openWord) = 0;
   virtual bool refinePending() const = 0;
   virtual bool refine() = 0;
+  // The rerank refine() would do, as a job for another thread (RefineCoordinator) that touches nothing of the
+  // composer's. It returns what shows its result, to call on the composer's thread: true if the text changed, and
+  // nothing shown if the composition changed in the meantime. Empty when there is nothing to rerank, or when the
+  // composer reranks only in refine().
+  using RefineJob = std::function<std::function<bool()>(const CancelToken&)>;
+  virtual RefineJob refineJob() { return {}; }
   virtual void setUserChoices(std::shared_ptr<UserChoices> userChoices) = 0;
   virtual bool forgetLearnedWord(const Segment& segment, const std::string& value, bool fromEnd = false) = 0;
   virtual void setProfile(Profile profile) = 0;

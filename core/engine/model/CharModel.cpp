@@ -33,52 +33,33 @@ uint64_t KeyAt(const char* record) {
   return key;
 }
 
-// The first record in [low, high) whose key is not below `key`, and its bytes when the records the search read
-// (into `buffer`, room for kGroup of them) hold it, else nullptr.
-std::pair<size_t, const char*> Search(const CharModel::Table& table, uint64_t key, size_t low, size_t high, char* buffer) {
-  // That record in the whole table is past the last group starting below `key` and not past the
-  // first group starting at or above it; in [low, high) it is that one clamped.
-  size_t group = std::lower_bound(table.groups.begin(), table.groups.end(), key) - table.groups.begin();
-  size_t from = group > 0 ? (group - 1) * CharModel::kGroup + 1 : 0, to = std::min(group * CharModel::kGroup, table.count);
-  // The records the search reads, [first, end).
-  const size_t first = from, end = to;
-  const char* records = table.data + first * sizeof(CharModel::Record);
-  if (first < end) records = table.reads->at(records, (end - first) * sizeof(CharModel::Record), buffer);
-  while (from < to) {
-    size_t middle = from + (to - from) / 2;
-    if (KeyAt(records + (middle - first) * sizeof(CharModel::Record)) < key) {
-      from = middle + 1;
-    } else {
-      to = middle;
+// Every key already contains the entire context. A single group search
+// suffices without storing three pairs of range boundaries per character.
+std::optional<double> Find(const CharModel::Table& table, uint64_t key) {
+  const auto group = std::lower_bound(table.groups.begin(), table.groups.end(), key);
+  const size_t end = std::min(static_cast<size_t>(group - table.groups.begin()) * CharModel::kGroup, table.count);
+  const char* record = nullptr;
+  if (end > 0) {
+    const size_t first = ((end - 1) / CharModel::kGroup) * CharModel::kGroup;
+    const char* block = table.reads->view(table.data + first * sizeof(CharModel::Record),
+                                         (end - first) * sizeof(CharModel::Record));
+    size_t low = first, high = end;
+    while (low < high) {
+      const size_t mid = low + (high - low) / 2;
+      if (KeyAt(block + (mid - first) * sizeof(CharModel::Record)) < key) low = mid + 1;
+      else high = mid;
     }
+    if (low < end) record = block + (low - first) * sizeof(CharModel::Record);
   }
-  const size_t at = std::clamp(from, low, high);
-  return {at, at >= first && at < end ? records + (at - first) * sizeof(CharModel::Record) : nullptr};
-}
-
-size_t LowerBound(const CharModel::Table& table, uint64_t key, size_t low, size_t high) {
-  char buffer[CharModel::kGroup * sizeof(CharModel::Record)];
-  return Search(table, key, low, high, buffer).first;
-}
-
-std::optional<double> Find(const CharModel::Table& table, uint64_t key, size_t low = 0, size_t high = SIZE_MAX) {
-  high = std::min(high, table.count);
-  // A read of the record alone would take another of FileReads' cache blocks: a third of all reads, most of them misses.
-  char records[CharModel::kGroup * sizeof(CharModel::Record)];
-  auto [at, record] = Search(table, key, low, high, records);
-  if (at == high) return std::nullopt;
-  char buffer[sizeof(CharModel::Record)];
-  if (!record) record = table.reads->at(table.data + at * sizeof(CharModel::Record), sizeof buffer, buffer);
-  if (KeyAt(record) != key) return std::nullopt;
+  // A repeated key can start in the preceding block. Only consult the
+  // group's first record after ruling out an earlier match there.
+  if (!record && group != table.groups.end() && *group == key) {
+    record = table.reads->view(table.data + end * sizeof(CharModel::Record), sizeof(CharModel::Record));
+  }
+  if (!record || KeyAt(record) != key) return std::nullopt;
   float value;
   std::memcpy(&value, record + offsetof(CharModel::Record, value), sizeof value);
   return value;
-}
-
-// [first, last) of the records whose key, shifted right by `shift`, is `prefix`.
-void RangeOf(const CharModel::Table& table, uint64_t prefix, int shift, uint32_t range[2]) {
-  range[0] = static_cast<uint32_t>(LowerBound(table, prefix << shift, 0, table.count));
-  range[1] = static_cast<uint32_t>(LowerBound(table, (prefix + 1) << shift, range[0], table.count));
 }
 
 }  // namespace
@@ -122,9 +103,6 @@ bool CharModel::load(const std::string& path) {
     Entry boundary;
     boundary.codePoint = kBoundary;
     boundary.backoff = static_cast<float>(Find(bigramContexts_, kBoundary).value_or(-1));
-    RangeOf(bigrams_, kBoundary, kBits, boundary.bigrams);
-    RangeOf(trigramContexts_, kBoundary, kBits, boundary.trigramContexts);
-    RangeOf(trigrams_, kBoundary, 2 * kBits, boundary.trigrams);
     entries_.push_back(boundary);
   }
   for (size_t i = 0; i < unigrams_.count; i++) {
@@ -134,9 +112,6 @@ bool CharModel::load(const std::string& path) {
     entry.codePoint = c;
     std::memcpy(&entry.probability, record + offsetof(Record, value), sizeof entry.probability);
     entry.backoff = static_cast<float>(Find(bigramContexts_, c).value_or(-1));
-    RangeOf(bigrams_, c, kBits, entry.bigrams);
-    RangeOf(trigramContexts_, c, kBits, entry.trigramContexts);
-    RangeOf(trigrams_, c, 2 * kBits, entry.trigrams);
     if (c == kBoundary) {
       entries_[0] = entry;
     } else {
@@ -182,7 +157,7 @@ double CharModel::probability(uint32_t next) const {
 double CharModel::probability(uint32_t second, uint32_t next) const {
   const Entry* entry = findEntry(second);
   if (!entry || entry->backoff < 0) return probability(next);
-  double kept = Find(bigrams_, static_cast<uint64_t>(second) << kBits | next, entry->bigrams[0], entry->bigrams[1]).value_or(0);
+  double kept = Find(bigrams_, static_cast<uint64_t>(second) << kBits | next).value_or(0);
   return kept + entry->backoff * probability(next);
 }
 
@@ -190,9 +165,9 @@ double CharModel::probability(uint32_t first, uint32_t second, uint32_t next) co
   const Entry* entry = findEntry(first);
   if (!entry) return probability(second, next);
   uint64_t context = static_cast<uint64_t>(first) << kBits | second;
-  std::optional<double> backoff = Find(trigramContexts_, context, entry->trigramContexts[0], entry->trigramContexts[1]);
+  std::optional<double> backoff = Find(trigramContexts_, context);
   if (!backoff) return probability(second, next);
-  double kept = Find(trigrams_, context << kBits | next, entry->trigrams[0], entry->trigrams[1]).value_or(0);
+  double kept = Find(trigrams_, context << kBits | next).value_or(0);
   return kept + *backoff * probability(second, next);
 }
 

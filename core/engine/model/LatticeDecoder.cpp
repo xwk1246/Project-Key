@@ -4,6 +4,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <deque>
+#include <exception>
 #include <limits>
 #include <numeric>
 #include <unordered_map>
@@ -156,6 +158,7 @@ LatticeDecoder::LatticeDecoder(std::shared_ptr<Lexicon> lexicon, std::shared_ptr
       userModel_(std::move(userModel)) {}
 
 void LatticeDecoder::setTextBefore(const std::string& text) {
+  std::lock_guard<std::mutex> lock(refineMutex_);
   size_t start = text.size();
   for (size_t count = 0; start > 0 && count < kSentenceBeforeLength; count++) {
     size_t at = start - 1;
@@ -186,24 +189,40 @@ void LatticeDecoder::setTextBefore(const std::string& text) {
 }
 
 void LatticeDecoder::setSentenceModel(std::shared_ptr<const SentenceModel> sentences) {
+  std::lock_guard<std::mutex> lock(refineMutex_);
   sentences_ = sentences && sentences->isLoaded() ? std::move(sentences) : nullptr;
   sentenceCache_.clear();
   followingMemo_.clear();
 }
 
 void LatticeDecoder::setUserChoices(std::shared_ptr<UserChoices> userChoices) {
+  std::lock_guard<std::mutex> lock(refineMutex_);
   userChoices_ = std::move(userChoices);
 }
 
+// Copy configuration from the foreground decoder, leaving context and caches behind.
+std::shared_ptr<LatticeDecoder> LatticeDecoder::newRefiner() const {
+  auto fresh = std::make_shared<LatticeDecoder>(lexicon_, bigram_, userModel_, contextWeight_, trigramWeight_,
+                                                 chars_, charWeight_, personal_);
+  fresh->profile_ = profile_;
+  fresh->sentences_ = sentences_;
+  fresh->userChoices_ = userChoices_;
+  return fresh;
+}
+
 void LatticeDecoder::clearMemory() {
+  std::lock_guard<std::mutex> lock(refineMutex_);
   hanBefore_.clear();
   sentenceBefore_.clear();
   recurBigrams_.clear();
   refinePending_ = false;
   sentenceCache_ = {};
   followingMemo_ = {};
+  followingPathTokens_.clear();
+  pendingFollowing_.clear();
   ScratchBuffer<CharCacheEntry>().swap(charCache_);
   charCacheCount_ = 0;
+  std::vector<WordIds>().swap(wordIds_);
   std::vector<WalkMemo>().swap(memo_);
   std::vector<std::string>().swap(memoReadings_);
 }
@@ -219,9 +238,28 @@ double LatticeDecoder::wordScore(uint32_t first, uint32_t second, uint32_t word,
   return std::log10(contextWeight_ * context + (1 - contextWeight_) * std::pow(10, unigramScore));
 }
 
-DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
+DecodeResult LatticeDecoder::decode(const Lattice& lattice, const CancelToken* cancel) {
+  // Only a refining decode can be in the background; the key walks, which never refine, take no lock.
+  std::unique_lock<std::mutex> refining(refineMutex_, std::defer_lock);
+  if (lattice.refining) refining.lock();
+  // A cancelled decode leaves the memo with the states it took out of it (Restore prefix DP memo).
+  struct Uncancel {
+    SentenceModel::Cache& cache;
+    std::vector<WalkMemo>& memo;
+    ~Uncancel() {
+      cache.cancel = nullptr;
+      if (std::uncaught_exceptions()) memo.clear();
+    }
+  } uncancel{sentenceCache_, memo_};
+  sentenceCache_.cancel = cancel;
+  // Between the rerank's stages, besides the model's own checks (SentenceModel::Cache::cancel).
+  auto checkCancel = [cancel] {
+    if (cancel && cancel->isStale()) throw Cancelled{};
+  };
   DecodeResult out;
   refinePending_ = false;
+  followingPathTokens_.clear();
+  pendingFollowing_.clear();
   const size_t n = lattice.length;
   if (n == 0 || lattice.nodes.empty()) return out;
 
@@ -229,7 +267,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
   struct Choice {
     size_t start, length, unitCount;
     const LatticeNode* node;
-    std::string value;
+    uint32_t surface;  // index in the lattice-local spelling table
     uint32_t id;
     double unigramScore;
     double unigramTerm;
@@ -241,8 +279,37 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
     uint32_t label = 0;
   };
 
+  // Fixed candidates belong to the lattice. Only transient sandhi and
+  // proposal strings need owning storage beyond the producing loop.
+  std::vector<const std::string*> surfaces;
+  surfaces.reserve(n * 24);
+  std::deque<std::string> temporary;
+  auto surfaceId = [&](const std::string& value) {
+    surfaces.push_back(&value);
+    return static_cast<uint32_t>(surfaces.size() - 1);
+  };
+  auto spelling = [&](const Choice& choice) -> const std::string& { return *surfaces[choice.surface]; };
+
   const uint32_t boundary = bigram_ ? bigram_->id(Bigram::kBoundary).value_or(kNoWord) : kNoWord;
   auto idOf = [&](const std::string& value) { return bigram_ ? bigram_->id(value).value_or(kNoWord) : kNoWord; };
+
+  wordIds_.resize(lattice.nodes.size());
+  for (size_t i = 0; i < lattice.nodes.size(); ++i) {
+    const auto& owner = lattice.nodes[i].unigramOwner;
+    auto& row = wordIds_[i];
+    if (owner.expired() || owner.owner_before(row.owner) || row.owner.owner_before(owner)) {
+      row.owner = owner;
+      row.ids.clear();
+    }
+  }
+  auto wordId = [&](const LatticeNode& node, size_t k) {
+    if (!bigram_) return kNoWord;
+    auto& ids = wordIds_[&node - lattice.nodes.data()].ids;
+    const auto& words = node.unigrams();
+    if (k >= kProposalWordsPerNode) return idOf(words[k].value());
+    while (ids.size() <= k) ids.push_back(idOf(words[ids.size()].value()));
+    return ids[k];
+  };
 
   const double oneMinusContext = 1.0 - contextWeight_;
   const double logBackoff = std::log10(oneMinusContext);
@@ -385,23 +452,23 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
     if (!userModel_ || choice.node->overridden || choice.node->punctuation) return false;
     const std::string empty;
     const Choice* before = previous >= 0 ? &choices[previous] : nullptr;
-    std::string key = LatticeDecoder::UserKey(before ? before->node->reading : empty, before ? before->value : empty, choice.node->reading);
-    return userModel_->suggest(key, now).candidate == choice.value;
+    std::string key = LatticeDecoder::UserKey(before ? before->node->reading : empty, before ? spelling(*before) : empty, choice.node->reading);
+    return userModel_->suggest(key, now).candidate == spelling(choice);
   };
   auto learned = [&](int previous, const Choice& choice) {
     return !isTonelessSingle(choice) && userSuggested(previous, choice);
   };
   auto persistentBoost = [&](int previous, const Choice& choice) {
     if (!userChoices_ || choice.node->overridden || choice.node->punctuation) return 0.0;
-    std::string ctxHan = previous >= 0 ? choices[previous].value : hanBefore_;
+    std::string ctxHan = previous >= 0 ? spelling(choices[previous]) : hanBefore_;
     if (previous >= 0 && CharModel::CodePoints(ctxHan).size() < 2) {
       int prevPrev = -1;
       if (!choices[previous].states.empty()) prevPrev = choices[previous].states[0].previous;
-      ctxHan = (prevPrev >= 0 ? choices[prevPrev].value : hanBefore_) + ctxHan;
+      ctxHan = (prevPrev >= 0 ? spelling(choices[prevPrev]) : hanBefore_) + ctxHan;
     }
     size_t endPos = choice.start + choice.length;
     std::string nextSyl = endPos < lattice.unitReadings.size() ? lattice.unitReadings[endPos] : "";
-    return userChoices_->boost(ctxHan, nextSyl, choice.node->reading, choice.value, today);
+    return userChoices_->boost(ctxHan, nextSyl, choice.node->reading, spelling(choice), today);
   };
   auto transition = [&](int previous, const Choice& choice) {
     if (!lattice.transition || previous < 0 || choice.node->overridden) return 0.0;
@@ -435,6 +502,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
 
   choices.reserve(n * 24);
   for (const LatticeNode& node : lattice.nodes) {
+    checkCancel();
     const size_t start = node.start;
     const size_t length = node.length;
     const size_t unitCount = node.unitCount;
@@ -443,13 +511,13 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
     if (!punctuation && unitCount == 2) coveredPairs.insert(PairKey(static_cast<uint32_t>(start), static_cast<uint32_t>(start + length)));
     if (!punctuation && unitCount == 1 && !singleEndingAt[start + length]) singleEndingAt[start + length] = &node;
 
-    auto add = [&](std::string value, double unigramScore, bool applyReadingPrior) {
+    auto add = [&](const std::string& value, double unigramScore, bool applyReadingPrior, size_t index = SIZE_MAX) {
       if (unitCount >= 2 && !punctuation && !node.overridden && !lexicon.isJapanese()) {
         std::vector<uint32_t> points = CharModel::CodePoints(value);
         if (std::none_of(points.begin(), points.end(), CharModel::IsHan) && !lexicon.isUserPhrase(reading, value)) return;
       }
       endingAt[start + length].push_back(static_cast<int>(choices.size()));
-      uint32_t id = punctuation ? boundary : idOf(value);
+      uint32_t id = punctuation ? boundary : index == SIZE_MAX ? idOf(value) : wordId(node, index);
       InlineChars chars = !trackChars ? InlineChars{} : punctuation ? kEndChars : DecodeCodePoints(value);
       double readingBonus = node.extraPenalty;
       bool rare = false;
@@ -475,9 +543,9 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
       }
       double unigramTerm = bigram_ ? oneMinusContext * std::pow(10.0, unigramScore) : 0.0;
       double noPairScore = bigram_ ? (unigramScore + logBackoff) : unigramScore;
-      choices.push_back({start, length, unitCount, &node, std::move(value), id, unigramScore, unigramTerm, noPairScore,
+      choices.push_back({start, length, unitCount, &node, surfaceId(value), id, unigramScore, unigramTerm, noPairScore,
                          readingBonus, {}, std::move(chars), rare});
-      if (lattice.label) choices.back().label = lattice.label(node.reading, choices.back().value);
+      if (lattice.label) choices.back().label = lattice.label(node.reading, spelling(choices.back()));
     };
 
     if (node.overridden) {
@@ -489,7 +557,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
       const auto& unigrams = node.unigrams();
       const size_t unigramCount = std::min(kWordsPerNode, unigrams.size());
       for (size_t k = 0; k < unigramCount; k++) {
-        add(unigrams[k].value(), unigrams[k].score(), /*applyReadingPrior=*/true);
+        add(unigrams[k].value(), unigrams[k].score(), /*applyReadingPrior=*/true, k);
       }
       // Admit user-remembered homophones ranked past kWordsPerNode on toneless/romanized spans
       // (where merging all tones pushes common homophones like 寄 to #28 under ㄐㄧ*) into the
@@ -507,7 +575,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
           } else {
             for (int prev : endingAt[start]) {
               const Choice& before = choices[prev];
-              std::string cand = userModel_->suggest(LatticeDecoder::UserKey(before.node->reading, before.value, reading), now).candidate;
+              std::string cand = userModel_->suggest(LatticeDecoder::UserKey(before.node->reading, spelling(before), reading), now).candidate;
               if (!cand.empty()) remembered.insert(std::move(cand));
             }
           }
@@ -515,7 +583,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
         if (!remembered.empty()) {
           for (size_t k = unigramCount; k < unigrams.size(); k++) {
             if (remembered.count(unigrams[k].value())) {
-              add(unigrams[k].value(), unigrams[k].score(), /*applyReadingPrior=*/true);
+              add(unigrams[k].value(), unigrams[k].score(), /*applyReadingPrior=*/true, k);
             }
           }
         }
@@ -552,7 +620,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
             }
             if (!duplicate) {
               sandhiAdded[added++] = val;
-              add(val, su.score() - kSandhiPenalty, /*applyReadingPrior=*/false);
+              add(temporary.emplace_back(val), su.score() - kSandhiPenalty, /*applyReadingPrior=*/false);
             }
           }
         }
@@ -582,7 +650,8 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
       }
       size_t m = group;
       while (m < memo_.size() && memo_[m].start == choice.start && memo_[m].length == choice.length &&
-             memo_[m].value != choice.value) {
+             (memo_[m].id != choice.id ||
+              ((choice.id == kNoWord || choice.id == boundary) && memo_[m].value != spelling(choice)))) {
         m++;
       }
       if (m >= memo_.size() || memo_[m].start != choice.start || memo_[m].length != choice.length) continue;
@@ -615,6 +684,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
   };
 
   for (Choice& choice : choices) {
+    checkCancel();
     if (!choice.states.empty()) continue;
     if (choice.start == 0) {
       double first = learned(-1, choice)
@@ -622,14 +692,14 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
                          : score(kNoWord, opening, choice.id, choice.unigramScore) + choice.readingBonus +
                                softUserBoost(-1, choice) + persistentBoost(-1, choice) +
                                charScore(nullptr, openingChars, choice.chars) + recurBonus(nullptr, choice.chars);
-      choice.states.push_back({-1, first, -1});
+      choice.states.push_back({-1, -1, first});
       continue;
     }
     choice.states.reserve(endingAt[choice.start].size());
     const double floor = floorAt(choice.start);
     for (int previous : endingAt[choice.start]) {
       const Choice& before = choices[previous];
-      State state{previous, -INFINITY, -1};
+      State state{previous, -1, -INFINITY};
       if (std::none_of(before.states.begin(), before.states.end(), [&](const State& s) { return s.best >= floor; })) {
         choice.states.push_back(state);
         continue;
@@ -695,7 +765,9 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
   static const bool rerankAllKeys = std::getenv("PK_RERANK_ALL_KEYS") != nullptr;
   bool cascadeGated = lattice.readingShown && !lattice.isRomanized && !rerankAllKeys;
   bool multiUnit = path.size() > 1 || (path.size() == 1 && choices[path[0]].unitCount > 1) || n > 1;
-  if (deferRerank_ && !lattice.refining && sentences_ && !cascadeGated && (multiUnit || !sentenceBefore_.empty())) {
+  // Deferred, a walk leaves the sentence model, its cache included, to the refining decoder: even a lone
+  // syllable's words, ranked by it below.
+  if (deferRerank_ && !lattice.refining && sentences_ && !cascadeGated) {
     refinePending_ = true;
     cascadeGated = true;
   }
@@ -707,9 +779,9 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
         prefixTokens.push_back(SentenceModel::kEndToken);
         continue;
       }
-      std::optional<std::vector<uint32_t>> token = sentences_->encode({sentenceBefore_[i - 1]});
+      auto token = sentences_->tokenId(sentenceBefore_[i - 1]);
       if (!token) break;
-      prefixTokens.push_back((*token)[0]);
+      prefixTokens.push_back(*token);
     }
     std::reverse(prefixTokens.begin(), prefixTokens.end());
   }
@@ -735,6 +807,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
     };
     std::vector<NextPrecomp> nextCache;
     for (int c = static_cast<int>(choices.size()) - 1; c >= 0; c--) {
+      checkCancel();
       const Choice& choice = choices[c];
       rest[c].assign(choice.states.size(), -INFINITY);
       following[c].assign(choice.states.size(), -1);
@@ -840,7 +913,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
           if (original >= 0 && !previous.node->overridden) {
             const Choice& word = choices[original];
             if (word.length == previous.length + current.length && word.unitCount == previous.unitCount + 1 &&
-                word.value.starts_with(previous.value) && std::string_view(word.value).substr(previous.value.size()) != current.value)
+                spelling(word).starts_with(spelling(previous)) && std::string_view(spelling(word)).substr(spelling(previous).size()) != spelling(current))
               adjusted -= kDetachedSuffixPenalty;
           }
           continue;
@@ -880,8 +953,18 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
     };
 
     auto textOf = [&](const std::vector<int>& candidate) {
-      std::string text;
-      for (int at : candidate) text += choices[at].value;
+      // Keep character IDs across segmentation boundaries. Distinct unknown
+      // characters must not collapse to the same model token during dedup.
+      std::u32string text;
+      for (int at : candidate) {
+        const Choice& ch = choices[at];
+        if (trackChars && !ch.node->punctuation) {
+          text.append(ch.chars.begin(), ch.chars.end());
+        } else {
+          const auto& value = spelling(ch);
+          for (size_t i = 0; i < value.size();) text.push_back(NextCodePoint(value, i));
+        }
+      }
       return text;
     };
 
@@ -895,21 +978,24 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
       const Choice& ch = choices[path[i]];
       int prev = i > 0 ? path[i - 1] : -1;
       bool readable = true;
-      for (uint32_t point : CharModel::CodePoints(ch.value)) {
-        if (!sentences_->encode({point})) readable = false, unread.insert(point);
+      for (uint32_t point : CharModel::CodePoints(spelling(ch))) {
+        if (sentences_->tokenId(point)) continue;
+        readable = false;
+        unread.insert(point);
       }
       if (ch.node->overridden || learned(prev, ch) || persistentBoost(prev, ch) >= 0.6 ||
           (userSuggested(prev, ch) && persistentBoost(prev, ch) > 0.0) || !readable) {
-        protectedSpans.push_back({ch.start, ch.length, ch.value});
+        protectedSpans.push_back({ch.start, ch.length, spelling(ch)});
       }
     }
 
-    auto encode = [&](const std::string& text) -> std::optional<std::vector<uint32_t>> {
+    auto encode = [&](std::u32string_view text) -> std::optional<std::vector<uint32_t>> {
       std::vector<uint32_t> tokens;
-      for (uint32_t point : CharModel::CodePoints(text)) {
-        std::optional<std::vector<uint32_t>> token = sentences_->encode({point});
+      tokens.reserve(text.size());
+      for (uint32_t point : text) {
+        auto token = sentences_->tokenId(point);
         if (!token && !unread.count(point)) return std::nullopt;
-        tokens.push_back(token ? (*token)[0] : SentenceModel::kUnknownToken);
+        tokens.push_back(token ? *token : SentenceModel::kUnknownToken);
       }
       return tokens;
     };
@@ -919,7 +1005,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
         bool kept = false;
         for (int idx : candidate) {
           const Choice& ch = choices[idx];
-          if (ch.start == guard.start && ch.length == guard.length && ch.value == guard.value) {
+          if (ch.start == guard.start && ch.length == guard.length && spelling(ch) == guard.value) {
             kept = true;
             break;
           }
@@ -932,13 +1018,13 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
     struct CandidatePath {
       double adjusted;
       std::vector<int> indices;
-      std::string text;
+      std::u32string text;
     };
     std::vector<CandidatePath> uniquePaths;
-    std::unordered_map<std::string, size_t> seenText;
+    std::unordered_map<std::u32string, size_t> seenText;
     for (auto& [walkTotal, candidate] : paths) {
       if (!protectedSpans.empty() && !honorsProtected(candidate)) continue;
-      std::string text = textOf(candidate);
+      auto text = textOf(candidate);
       double adjusted = adjustedWalk(walkTotal, candidate);
       auto [it, inserted] = seenText.emplace(text, uniquePaths.size());
       if (inserted) {
@@ -950,7 +1036,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
     }
 
     const size_t kept = std::min(uniquePaths.size(), kSentencePaths);
-    const std::string walkText = textOf(path);
+    const auto walkText = textOf(path);
     bool skipSentenceModel = false;
     size_t bestAdj = 0, secondAdj = 0;
     if (kept >= 2) {
@@ -1006,6 +1092,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
           }
         }
         const size_t prefixLength = prefixTokens.size() - prefixFrom;
+        checkCancel();
         std::vector<double> lm = sentences_->log10Probabilities(encoded, sentenceCache_);
         const double weight = profile_ == DecodeProfile::kChat ? kChatSentenceWeight : kSentenceWeight;
         const std::vector<int> walked = uniquePaths[scored[walkScoredPos]].indices;
@@ -1036,7 +1123,25 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
             }
           }
         }
+        // Preserve proposal limits and tie order. Only discard a speculative
+        // path if even probability one for the suffix cannot meet the margin.
+        auto prune = [&](std::vector<CandidatePath>& pathsToScore, std::vector<std::vector<uint32_t>>& tokens,
+                         double margin) {
+          size_t keptCount = 0;
+          for (size_t i = 0; i < tokens.size(); ++i) {
+            const double bound = sentences_->cachedLog10Bound(tokens[i], sentenceCache_);
+            if (pathsToScore[i].adjusted + weight * bound - fused[best] < margin) continue;
+            if (keptCount != i) {
+              pathsToScore[keptCount] = std::move(pathsToScore[i]);
+              tokens[keptCount] = std::move(tokens[i]);
+            }
+            ++keptCount;
+          }
+          pathsToScore.resize(keptCount);
+          tokens.resize(keptCount);
+        };
         for (int join = 0; join < kSentenceJoins && base != walkScoredPos; join++) {
+          checkCancel();
           const std::vector<int>& current = uniquePaths[scored[base]].indices;
           std::vector<CandidatePath> joins;
           std::vector<std::vector<uint32_t>> joinTokens;
@@ -1046,7 +1151,8 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
           std::vector<Place> places;
           for (size_t w = 0, c = 0; !pairing && w < walked.size() && c < current.size();) {
             if (walked[w] == current[c]) {
-              w++, c++;
+              w++;
+              c++;
               continue;
             }
             Place place{w, 0, c, 0};
@@ -1059,7 +1165,8 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
                 currentEnd += choices[current[c++]].length;
               }
             }
-            place.walkedTo = w, place.currentTo = c;
+            place.walkedTo = w;
+            place.currentTo = c;
             places.push_back(place);
           }
           for (const Place& place : places) {
@@ -1068,7 +1175,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
             reverted.insert(reverted.end(), walked.begin() + static_cast<ptrdiff_t>(place.walkedFrom),
                             walked.begin() + static_cast<ptrdiff_t>(place.walkedTo));
             reverted.insert(reverted.end(), current.begin() + static_cast<ptrdiff_t>(place.currentTo), current.end());
-            std::string text = textOf(reverted);
+            auto text = textOf(reverted);
             if (seenText.count(text)) continue;
             std::optional<std::vector<uint32_t>> tokens = encode(text);
             if (!tokens || tokens->size() > longest) continue;
@@ -1096,7 +1203,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
             joined.insert(joined.end(), other.begin() + static_cast<ptrdiff_t>(head),
                           other.end() - static_cast<ptrdiff_t>(tail));
             joined.insert(joined.end(), at + (replacedLast - replacedFirst), current.end());
-            std::string text = textOf(joined);
+            auto text = textOf(joined);
             if (seenText.count(text)) continue;
             std::optional<std::vector<uint32_t>> tokens = encode(text);
             if (!tokens || tokens->size() > longest) continue;
@@ -1105,8 +1212,9 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
             joins.push_back({adjusted, std::move(joined), std::move(text)});
             joinTokens.push_back(std::move(*tokens));
           }
+          prune(joins, joinTokens, kSentenceSwapMargin);
           if (joins.empty()) break;
-          std::vector<double> joinLm = sentences_->log10Probabilities(joinTokens, sentenceCache_);
+          std::vector<double> joinLm = sentences_->log10Probabilities(joinTokens, sentenceCache_, /*ephemeral=*/true);
           size_t bestJoin = 0;
           for (size_t j = 1; j < joins.size(); j++) {
             if (joins[j].adjusted + weight * joinLm[j] > joins[bestJoin].adjusted + weight * joinLm[bestJoin]) bestJoin = j;
@@ -1123,6 +1231,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
         }
 
         for (int round = 0; round < kSentenceProposalRounds; round++) {
+          checkCancel();
           const std::vector<int> current = uniquePaths[scored[best]].indices;
           std::optional<std::vector<uint32_t>> currentTokens = encode(uniquePaths[scored[best]].text);
           if (!currentTokens) break;
@@ -1139,16 +1248,16 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
           size_t at = prefixLength;
           for (size_t i = 0; i < current.size(); i++) {
             const Choice& mine = choices[current[i]];
-            const std::vector<uint32_t> minePoints = CharModel::CodePoints(mine.value);
+            const std::vector<uint32_t> minePoints = CharModel::CodePoints(spelling(mine));
             auto propose = [&](int other, const std::string& value, double pScore) {
               const std::vector<uint32_t> theirPoints = CharModel::CodePoints(value);
               if (theirPoints.size() != minePoints.size()) return;
               size_t differs = 0;
               while (differs < minePoints.size() && minePoints[differs] == theirPoints[differs]) differs++;
               if (differs == minePoints.size() || at + differs >= currentTokens->size()) return;
-              std::optional<std::vector<uint32_t>> token = sentences_->encode({theirPoints[differs]});
+              auto token = sentences_->tokenId(theirPoints[differs]);
               if (!token) return;
-              double gain = sentences_->log10Next(*currentTokens, at + differs, (*token)[0], sentenceCache_) -
+              double gain = sentences_->log10Next(*currentTokens, at + differs, *token, sentenceCache_) -
                             sentences_->log10Next(*currentTokens, at + differs, (*currentTokens)[at + differs], sentenceCache_);
               bool function = false;
               for (std::u32string_view group : {U"的得地", U"在再"}) {
@@ -1163,13 +1272,13 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
                 proposals.push_back({gain, i, other, value, pScore});
               }
             };
-            std::unordered_set<std::string> walkedWords{mine.value};
+            std::unordered_set<std::string> walkedWords{spelling(mine)};
             for (int other : startingAt[mine.start]) {
               if (static_cast<size_t>(other) >= walkedChoices || choices[other].length != mine.length ||
-                  !walkedWords.insert(choices[other].value).second) {
+                  !walkedWords.insert(spelling(choices[other])).second) {
                 continue;
               }
-              propose(other, choices[other].value, choices[other].unigramScore);
+              propose(other, spelling(choices[other]), choices[other].unigramScore);
             }
             if (!mine.node->overridden) {
               const auto& unigrams = mine.node->unigrams();
@@ -1188,7 +1297,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
                     particles.find(static_cast<char32_t>(points[0])) == std::u32string_view::npos) {
                   continue;
                 }
-                std::string value = mine.value.substr(0, mine.value.size() - 3) + unigram.value();
+                std::string value = spelling(mine).substr(0, spelling(mine).size() - 3) + unigram.value();
                 if (walkedWords.insert(value).second) propose(-1, value, mine.unigramScore);
               }
             }
@@ -1204,7 +1313,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
             int choice = proposal.choice;
             if (choice < 0) {
               Choice word = choices[current[proposal.place]];
-              word.value = proposal.value;
+              word.surface = surfaceId(temporary.emplace_back(proposal.value));
               word.id = idOf(proposal.value);
               word.unigramScore = proposal.score;
               word.unigramTerm = bigram_ ? oneMinusContext * std::pow(10.0, proposal.score) : 0.0;
@@ -1219,7 +1328,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
             }
             tried[proposal.place] = choice;
             if (!protectedSpans.empty() && !honorsProtected(tried)) continue;
-            std::string text = textOf(tried);
+            auto text = textOf(tried);
             const int mine = current[proposal.place];
             double worse = choices[choice].unigramScore + choices[choice].readingBonus - choices[mine].unigramScore -
                            choices[mine].readingBonus;
@@ -1254,8 +1363,29 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
             best = functionBest;
             continue;
           }
+          // The tries in order of gain while the prefixes they add to the current path fit one batch, the first
+          // always. Counted against that path, and before prune() drops by what the cache holds, so that the tries
+          // kept depend on neither the platform nor which reads came before.
+          std::unordered_set<std::u32string> added;
+          size_t fits = 0;
+          for (; fits < tryTokens.size(); fits++) {
+            const std::vector<uint32_t>& tokens = tryTokens[fits];
+            const size_t usable = std::min(tokens.size(), static_cast<size_t>(sentences_->context()) - 1);
+            size_t shared = 0;
+            while (shared < usable && shared < currentTokens->size() && tokens[shared] == (*currentTokens)[shared]) shared++;
+            std::vector<std::u32string> mine;
+            for (size_t depth = shared + 1; depth <= usable; depth++) {
+              std::u32string prefix(tokens.begin(), tokens.begin() + static_cast<ptrdiff_t>(depth));
+              if (!added.count(prefix)) mine.push_back(std::move(prefix));
+            }
+            if (fits > 0 && added.size() + mine.size() > kSentenceTryPrefixes) break;
+            added.insert(mine.begin(), mine.end());
+          }
+          tries.resize(fits);
+          tryTokens.resize(fits);
+          prune(tries, tryTokens, kSentenceProposalMargin);
           if (tries.empty()) break;
-          std::vector<double> tryLm = sentences_->log10Probabilities(tryTokens, sentenceCache_);
+          std::vector<double> tryLm = sentences_->log10Probabilities(tryTokens, sentenceCache_, /*ephemeral=*/true);
           size_t bestTry = 0;
           for (size_t j = 1; j < tries.size(); j++) {
             if (tries[j].adjusted + weight * tryLm[j] > tries[bestTry].adjusted + weight * tryLm[bestTry]) bestTry = j;
@@ -1273,6 +1403,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
         // Compare only the region that changed. A fluent suffix can mask an
         // unlikely substitution in an otherwise settled sentence.
         auto weakReplacement = [&]() {
+          checkCancel();
           const auto& original = uniquePaths[scored[walkScoredPos]];
           const auto& proposed = uniquePaths[scored[best]];
           const auto& other = proposed.indices;
@@ -1295,7 +1426,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
           if (otherEnd - first == 2) {
             // Protect a compound when only its first syllable is detached.
             const auto& tail = choices[other[first + 1]];
-            return to.unitCount == 1 && from.unitCount == tail.unitCount + 1 && from.value.ends_with(tail.value) &&
+            return to.unitCount == 1 && from.unitCount == tail.unitCount + 1 && spelling(from).ends_with(spelling(tail)) &&
                    cost > kCompoundEvidence && lead < kSentenceDoubtfulGap;
           }
           if (otherEnd - first != 1 || from.unitCount != to.unitCount) return false;
@@ -1307,12 +1438,12 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
           auto pronoun = [](const std::string& s) {
             return s == "他" || s == "她" || s == "它" || s == "牠" || s == "祂";
           };
-          if (!first && !prefixLength && pronoun(from.value) && pronoun(to.value))
+          if (!first && !prefixLength && pronoun(spelling(from)) && pronoun(spelling(to)))
             return lead < kPronounMargin;
           if (lead >= kSentenceDoubtfulGap || cost < kWalkEvidence || end == walked.size() ||
               from.chars.size() != 1 || to.chars.size() != 1) return false;
           // Leave grammatical particles available for contextual corrections.
-          if (from.value == "的" || from.value == "得" || from.value == "地" || from.value == "了") return false;
+          if (spelling(from) == "的" || spelling(from) == "得" || spelling(from) == "地" || spelling(from) == "了") return false;
           // A substitution can change only its own trigram and the next two.
           auto localScore = [&](const std::vector<int>& indices) {
             double total = 0;
@@ -1327,13 +1458,13 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
           const auto& tokens = encoded[walkScoredPos];
           size_t at = prefixLength;
           for (size_t i = 0; i < first; i++) at += choices[walked[i]].chars.size();
-          auto alt = sentences_->encode({to.chars[0]});
+          auto alt = sentences_->tokenId(to.chars[0]);
           if (!alt || at >= tokens.size() || at >= static_cast<size_t>(sentences_->context() - 1)) return false;
-          const double gain = sentences_->log10Next(tokens, at, alt->front(), sentenceCache_) -
+          const double gain = sentences_->log10Next(tokens, at, *alt, sentenceCache_) -
                               sentences_->log10Next(tokens, at, tokens[at], sentenceCache_);
           // 在/再 proposals bypass the normal gain check. When local models
           // disagree with that proposal, require positive evidence at the edit.
-          bool forcedPair = (from.value == "在" && to.value == "再") || (from.value == "再" && to.value == "在");
+          bool forcedPair = (spelling(from) == "在" && spelling(to) == "再") || (spelling(from) == "再" && spelling(to) == "在");
           return gain < (forcedPair ? kLocalEvidence : -kLocalEvidence);
         };
         size_t chosenPos = best;
@@ -1357,13 +1488,13 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
               InlineChars decoded;
               const InlineChars* cps = &ch.chars;
               if (!trackChars) {
-                decoded = DecodeCodePoints(ch.value);
+                decoded = DecodeCodePoints(spelling(ch));
                 cps = &decoded;
               }
               if (cps->size() == ch.length) {
                 for (size_t k = 0; k < ch.length; k++) syms[ch.start + k] = (*cps)[k];
               } else {
-                uint32_t tag = HashSpanWord(ch.value, ch.start, ch.length);
+                uint32_t tag = HashSpanWord(spelling(ch), ch.start, ch.length);
                 for (size_t k = 0; k < ch.length; k++) syms[ch.start + k] = tag;
               }
             }
@@ -1392,9 +1523,9 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
               if (overlapsDiff && !alt.node->punctuation) {
                 bool dup = std::any_of(out.sentenceAlternatives.begin(), out.sentenceAlternatives.end(),
                                        [&](const SentenceAlternative& s) {
-                                         return s.start == alt.start && s.length == alt.length && s.text == alt.value;
+                                         return s.start == alt.start && s.length == alt.length && s.text == spelling(alt);
                                        });
-                if (!dup) out.sentenceAlternatives.push_back({alt.start, alt.length, alt.value, alt.node->reading});
+                if (!dup) out.sentenceAlternatives.push_back({alt.start, alt.length, spelling(alt), alt.node->reading});
               }
             }
           }
@@ -1410,13 +1541,14 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
   // With the sentence model at hand, the candidates are also ranked by how it reads each one's first character after
   // the sentence so far: the pairs and triples around a syllable know too few of its homophones (就寄, 寄吧).
   const bool ranksBySentence = sentences_ && !cascadeGated;
+  if (ranksBySentence) checkCancel();
   std::vector<uint32_t> pathTokens;
   std::vector<size_t> tokenAt;  // of each segment's first character
   if (ranksBySentence) {
     std::vector<uint32_t> points;
     for (int p : path) {
       tokenAt.push_back(points.size());
-      for (uint32_t point : CharModel::CodePoints(choices[p].value)) points.push_back(point);
+      for (uint32_t point : CharModel::CodePoints(spelling(choices[p]))) points.push_back(point);
     }
     size_t room = static_cast<size_t>(std::max(0, sentences_->context() - 1 - static_cast<int>(points.size())));
     size_t from = prefixTokens.size() > room ? prefixTokens.size() - room : 0;
@@ -1424,11 +1556,16 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
     pathTokens.assign(prefixTokens.begin() + static_cast<ptrdiff_t>(from), prefixTokens.end());
     for (size_t& at : tokenAt) at += pathTokens.size();
     for (uint32_t point : points) {
-      std::optional<std::vector<uint32_t>> token = sentences_->encode({point});
-      pathTokens.push_back(token ? (*token)[0] : SentenceModel::kUnknownToken);
+      auto token = sentences_->tokenId(point);
+      pathTokens.push_back(token ? *token : SentenceModel::kUnknownToken);
     }
   }
   const double sentenceWeight = profile_ == DecodeProfile::kChat ? kChatSentenceWeight : kSentenceWeight;
+  if (ranksBySentence) {
+    followingPathTokens_ = pathTokens;
+    followingSentenceWeight_ = sentenceWeight;
+    pendingFollowing_.resize(path.size());
+  }
   for (size_t i = 0; i < path.size(); i++) {
     const Choice& choice = choices[path[i]];
     long at = static_cast<long>(i);
@@ -1449,11 +1586,11 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
       return total;
     };
     double chosen = local(choice.id, choice.unigramScore, choice.readingBonus, choice.chars);
-    std::vector<std::pair<double, std::string>> words{{chosen, choice.value}};
+    std::vector<std::pair<double, std::string>> words{{chosen, spelling(choice)}};
     const auto& unigrams = choice.node->unigrams();
     auto rank = [&](size_t k) {
       const std::string& value = unigrams[k].value();
-      if (value == choice.value) return;
+      if (value == spelling(choice)) return;
       InlineChars chars = scoresChars() ? DecodeCodePoints(value) : InlineChars{};
       double altReadingBonus = choice.node->extraPenalty;
       if ((choice.unitCount == 1 || lexicon.isJapanese()) && !choice.node->punctuation &&
@@ -1462,15 +1599,15 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
       }
       double userLift = 0.0;
       if (userChoices_ && !choice.node->overridden && !choice.node->punctuation) {
-        std::string ctxHan = i > 0 ? choices[path[i - 1]].value : hanBefore_;
+        std::string ctxHan = i > 0 ? spelling(choices[path[i - 1]]) : hanBefore_;
         if (i > 0 && CharModel::CodePoints(ctxHan).size() < 2) {
-          ctxHan = (i > 1 ? choices[path[i - 2]].value : hanBefore_) + ctxHan;
+          ctxHan = (i > 1 ? spelling(choices[path[i - 2]]) : hanBefore_) + ctxHan;
         }
         size_t endPos = choice.start + choice.length;
         std::string nextSyl = endPos < lattice.unitReadings.size() ? lattice.unitReadings[endPos] : "";
         userLift = userChoices_->boost(ctxHan, nextSyl, choice.node->reading, value, today);
       }
-      words.emplace_back(local(idOf(value), unigrams[k].score(), altReadingBonus, chars) + userLift, value);
+      words.emplace_back(local(wordId(*choice.node, k), unigrams[k].score(), altReadingBonus, chars) + userLift, value);
     };
     for (size_t k = 0; k < std::min(kWordsPerNode, unigrams.size()); k++) rank(k);
     bool doubtful = false;
@@ -1479,7 +1616,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
       doubtful = std::find(firstPos, firstPos + static_cast<ptrdiff_t>(choice.length), true) !=
                      firstPos + static_cast<ptrdiff_t>(choice.length) ||
                  std::any_of(words.begin(), words.end(), [&](const auto& word) {
-                   return word.second != choice.value && chosen - word.first < kDoubtfulScoreGap;
+                   return word.second != spelling(choice) && chosen - word.first < kDoubtfulScoreGap;
                  });
     }
     if (ranksBySentence && !choice.node->punctuation) {
@@ -1489,54 +1626,15 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
       std::vector<double> next(words.size(), std::nan(""));
       double least = 0.0;
       for (size_t w = 0; w < words.size(); w++) {
-        std::optional<std::vector<uint32_t>> token = sentences_->encode({CharModel::CodePoints(words[w].second)[0]});
-        if (token) next[w] = sentences_->log10Next(pathTokens, tokenAt[i], (*token)[0], sentenceCache_);
+        auto token = sentences_->tokenId(CharModel::CodePoints(words[w].second)[0]);
+        if (token) next[w] = sentences_->log10Next(pathTokens, tokenAt[i], *token, sentenceCache_);
         if (!std::isnan(next[w])) least = std::min(least, next[w]);
       }
       for (size_t w = 0; w < words.size(); w++) words[w].first += sentenceWeight * (std::isnan(next[w]) ? least : next[w]);
-      // The first two pages again, by the character after the segment as well (急 and 寄 before 繼 in 那就…吧): one more
-      // step of the model for each word, remembered, as all but a sentence's last segments stay while it is typed.
-      const size_t after = tokenAt[i] + CharModel::CodePoints(choice.value).size();
-      if (after < pathTokens.size()) {
-        std::vector<size_t> order(words.size());
-        std::iota(order.begin(), order.end(), size_t{0});
-        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return words[a].first > words[b].first; });
-        std::vector<std::vector<uint32_t>> tried;
-        std::vector<size_t> triedWord;
-        std::u32string key(pathTokens.begin(), pathTokens.begin() + static_cast<ptrdiff_t>(tokenAt[i]));
-        key += static_cast<char32_t>(pathTokens[after]);
-        for (size_t r = 0; r < std::min(order.size(), kWordsRankedByFollowing); r++) {
-          std::optional<std::vector<uint32_t>> tokens = sentences_->encode(CharModel::CodePoints(words[order[r]].second));
-          if (!tokens || tokenAt[i] + tokens->size() != after) continue;
-          key += static_cast<char32_t>(UINT32_MAX);
-          key.append(tokens->begin(), tokens->end());
-          tokens->insert(tokens->begin(), pathTokens.begin(), pathTokens.begin() + static_cast<ptrdiff_t>(tokenAt[i]));
-          tried.push_back(std::move(*tokens));
-          triedWord.push_back(order[r]);
-        }
-        auto found = followingMemo_.find(key);
-        if (found == followingMemo_.end() && tried.size() > 1) {
-          if (followingMemo_.size() >= kFollowingMemoSize) followingMemo_.clear();
-          sentences_->log10Probabilities(tried, sentenceCache_);  // leaves each one's states in the cache
-          std::vector<double> rest(tried.size());
-          for (size_t k = 0; k < tried.size(); k++) {
-            rest[k] = sentences_->log10Next(tried[k], after, pathTokens[after], sentenceCache_);
-            for (size_t j = tokenAt[i] + 1; j < after; j++) rest[k] += sentences_->log10Next(tried[k], j, tried[k][j], sentenceCache_);
-          }
-          found = followingMemo_.emplace(std::move(key), std::move(rest)).first;
-        }
-        if (found != followingMemo_.end() &&
-            std::none_of(found->second.begin(), found->second.end(), [](double rest) { return std::isnan(rest); })) {
-          // The words keep the original scores, in their new order.
-          std::vector<double> scores;
-          for (size_t word : triedWord) scores.push_back(words[word].first);
-          std::vector<size_t> ranked(tried.size());
-          std::iota(ranked.begin(), ranked.end(), size_t{0});
-          std::stable_sort(ranked.begin(), ranked.end(), [&](size_t a, size_t b) {
-            return scores[a] + sentenceWeight * found->second[a] > scores[b] + sentenceWeight * found->second[b];
-          });
-          for (size_t k = 0; k < ranked.size(); k++) words[triedWord[ranked[k]]].first = scores[k];
-        }
+      // Defer right-context re-ranking of the first two pages until candidates for this segment are requested.
+      const size_t after = tokenAt[i] + CharModel::CodePoints(spelling(choice)).size();
+      if (after < pathTokens.size() && words.size() > 1) {
+        pendingFollowing_[i] = {tokenAt[i], after, choice.node->overridden, true, choice.node->reading, words};
       }
     }
     for (auto& [wScore, value] : words) {
@@ -1546,7 +1644,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
       words[0].first = std::numeric_limits<double>::max();
     }
     std::stable_sort(words.begin(), words.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
-    out.segments.push_back({choice.value, choice.node->reading, choice.start, choice.length, doubtful, choice.node->overridden});
+    out.segments.push_back({spelling(choice), choice.node->reading, choice.start, choice.length, doubtful, choice.node->overridden});
     std::vector<std::string>& order = out.segmentWords.emplace_back();
     if (!choice.node->punctuation) {
       for (auto& [wScore, value] : words) order.push_back(std::move(value));
@@ -1561,7 +1659,8 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
     memo_.reserve(choices.size());
     for (Choice& choice : choices) {
       if (choice.states.empty()) continue;
-      memo_.push_back({choice.start, choice.length, std::move(choice.value), choice.id, choice.unigramScore,
+      memo_.push_back({choice.start, choice.length, choice.id == kNoWord || choice.id == boundary ? spelling(choice) : std::string{},
+                       choice.id, choice.unigramScore,
                        choice.readingBonus, std::move(choice.states)});
     }
   } else {
@@ -1571,6 +1670,78 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
 
   out.refinePending = refinePending_;
   return out;
+}
+
+bool LatticeDecoder::rankSegmentFollowing(size_t segmentIndex, std::vector<std::string>& segmentWords) const {
+  std::lock_guard<std::mutex> lock(refineMutex_);
+  if (!sentences_ || segmentIndex >= pendingFollowing_.size()) return false;
+  PendingFollowing& pending = pendingFollowing_[segmentIndex];
+  if (!pending.ready) return false;
+  pending.ready = false;
+  auto words = std::move(pending.words);
+  pending.words.clear();
+  if (words.size() <= 1 || pending.after >= followingPathTokens_.size()) return false;
+
+  std::vector<size_t> order(words.size());
+  std::iota(order.begin(), order.end(), size_t{0});
+  std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return words[a].first > words[b].first; });
+
+  std::vector<std::vector<uint32_t>> tried;
+  std::vector<size_t> triedWord;
+  std::u32string key(followingPathTokens_.begin(),
+                     followingPathTokens_.begin() + static_cast<ptrdiff_t>(pending.tokenAt));
+  key += static_cast<char32_t>(followingPathTokens_[pending.after]);
+  for (size_t r = 0; r < std::min(order.size(), kWordsRankedByFollowing); r++) {
+    std::optional<std::vector<uint32_t>> tokens = sentences_->encode(CharModel::CodePoints(words[order[r]].second));
+    if (!tokens || pending.tokenAt + tokens->size() != pending.after) continue;
+    key += static_cast<char32_t>(UINT32_MAX);
+    key.append(tokens->begin(), tokens->end());
+    tokens->insert(tokens->begin(), followingPathTokens_.begin(),
+                   followingPathTokens_.begin() + static_cast<ptrdiff_t>(pending.tokenAt));
+    tried.push_back(std::move(*tokens));
+    triedWord.push_back(order[r]);
+  }
+  auto found = followingMemo_.find(key);
+  if (found == followingMemo_.end() && tried.size() > 1) {
+    if (followingMemo_.size() >= kFollowingMemoSize) followingMemo_.clear();
+    sentences_->log10Probabilities(tried, sentenceCache_);  // leaves each one's states in the cache for log10Next
+    std::vector<double> rest(tried.size());
+    for (size_t k = 0; k < tried.size(); k++) {
+      rest[k] = sentences_->log10Next(tried[k], pending.after, followingPathTokens_[pending.after], sentenceCache_);
+      for (size_t j = pending.tokenAt + 1; j < pending.after; j++) {
+        rest[k] += sentences_->log10Next(tried[k], j, tried[k][j], sentenceCache_);
+      }
+    }
+    found = followingMemo_.emplace(std::move(key), std::move(rest)).first;
+  }
+  if (found == followingMemo_.end() ||
+      std::any_of(found->second.begin(), found->second.end(), [](double rest) { return std::isnan(rest); })) {
+    return false;
+  }
+
+  std::vector<double> scores;
+  scores.reserve(triedWord.size());
+  for (size_t word : triedWord) scores.push_back(words[word].first);
+  std::vector<size_t> ranked(tried.size());
+  std::iota(ranked.begin(), ranked.end(), size_t{0});
+  std::stable_sort(ranked.begin(), ranked.end(), [&](size_t a, size_t b) {
+    return scores[a] + followingSentenceWeight_ * found->second[a] >
+           scores[b] + followingSentenceWeight_ * found->second[b];
+  });
+  for (size_t k = 0; k < ranked.size(); k++) words[triedWord[ranked[k]]].first = scores[k];
+
+  Lexicon& lexicon = *lexicon_;
+  for (auto& [wScore, value] : words) {
+    if (lexicon.isUserPhrase(pending.reading, value)) wScore = std::numeric_limits<double>::infinity();
+  }
+  if (!pending.overridden && !std::isinf(words[0].first)) {
+    words[0].first = std::numeric_limits<double>::max();
+  }
+  std::stable_sort(words.begin(), words.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+  segmentWords.clear();
+  segmentWords.reserve(words.size());
+  for (auto& [wScore, value] : words) segmentWords.push_back(std::move(value));
+  return true;
 }
 
 }  // namespace ProjectKey

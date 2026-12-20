@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "model/CharModel.h"
-#include "common/PrivateFile.h"
+#include "model/LearningFile.h"
 #include "common/Utf8.h"
 
 namespace ProjectKey {
@@ -43,6 +43,7 @@ bool ParseTriple(const std::string& text, uint64_t& triple) {
 }  // namespace
 
 void PersonalModel::learn(const std::string& text) {
+  std::lock_guard<std::mutex> lock(countsMutex_);
   uint64_t learned = 0;
   std::vector<uint32_t> run;
   auto endRun = [&] {
@@ -66,16 +67,13 @@ void PersonalModel::learn(const std::string& text) {
   if (triples_.size() > kMaxTriples) {
     // shortcut: drops everything typed once, however recent; a typing history this large
     // would want counts that decay with age instead.
-    std::erase_if(triples_, [](const auto& entry) { return entry.second <= 1; });
-    rebuild();
+    rebuild(1, 2);
   }
   version_++;
 }
 
 void PersonalModel::halve() {
-  for (auto& entry : triples_) entry.second /= 2;
-  std::erase_if(triples_, [](const auto& entry) { return entry.second == 0; });
-  rebuild();
+  rebuild(2, 1);
   sinceHalving_ = 0;
 }
 
@@ -88,42 +86,42 @@ void PersonalModel::clear() {
 
 void PersonalModel::add(uint64_t triple, uint32_t count) {
   uint64_t a = triple >> (2 * kBits), b = triple >> kBits & kMask, c = triple & kMask;
-  triples_[triple] += count;
-  pairs_[Key(b, c)] += count;
-  contexts_[Key(a, b)] += count;
-  singles_[static_cast<uint32_t>(b)] += count;
+  triples_.add(triple, count);
+  pairs_.add(Key(b, c), count);
+  contexts_.add(Key(a, b), count);
+  singles_.add(static_cast<uint32_t>(b), count);
 }
 
-void PersonalModel::rebuild() {
-  std::unordered_map<uint64_t, uint32_t> triples;
-  triples.swap(triples_);
+void PersonalModel::rebuild(uint32_t divisor, uint32_t minimum) {
+  auto triples = std::exchange(triples_, {});
   pairs_.clear();
   contexts_.clear();
   singles_.clear();
-  for (const auto& [triple, count] : triples) add(triple, count);
+  triples.each([&](uint64_t triple, uint32_t count) {
+    count /= divisor;
+    if (count >= minimum) add(triple, count);
+  });
 }
 
 double PersonalModel::blend(double base, uint32_t first, uint32_t second, uint32_t next) const {
-  auto count = [](const auto& map, auto key) -> double {
-    auto it = map.find(key);
-    return it == map.end() ? 0 : it->second;
-  };
+  std::lock_guard<std::mutex> lock(countsMutex_);
   double p = base;
-  if (double seen = count(singles_, second)) {
+  if (double seen = singles_.get(second)) {
     double weight = seen / (seen + kConfidence);
-    p = weight * count(pairs_, Key(second, next)) / seen + (1 - weight) * p;
+    p = weight * pairs_.get(Key(second, next)) / seen + (1 - weight) * p;
   }
-  if (double seen = count(contexts_, Key(first, second))) {
+  if (double seen = contexts_.get(Key(first, second))) {
     double weight = seen / (seen + kConfidence);
-    p = weight * count(triples_, Key(Key(first, second), next)) / seen + (1 - weight) * p;
+    p = weight * triples_.get(Key(Key(first, second), next)) / seen + (1 - weight) * p;
   }
   return p;
 }
 
 bool PersonalModel::load(const std::string& path) {
+  LearningInput in;
+  if (!OpenLearningFile(path, in)) return false;
   triples_.clear();
   sinceHalving_ = 0;
-  std::ifstream in(Path(path));
   std::string line;
   while (std::getline(in, line)) {
     if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -136,7 +134,7 @@ bool PersonalModel::load(const std::string& path) {
     unsigned long count = std::strtoul(line.c_str(), nullptr, 10);
     uint64_t triple = 0;
     if (count == 0 || !ParseTriple(line.substr(tab + 1), triple)) continue;
-    triples_[triple] += static_cast<uint32_t>(count);
+    triples_.add(triple, static_cast<uint32_t>(count));
   }
   rebuild();
   version_++;
@@ -145,13 +143,13 @@ bool PersonalModel::load(const std::string& path) {
 
 bool PersonalModel::save(const std::string& path) const {
   std::string text = "#\t" + std::to_string(sinceHalving_) + "\n";
-  for (const auto& [triple, count] : triples_) {
+  triples_.each([&](uint64_t triple, uint32_t count) {
     text += std::to_string(count);
     text += '\t';
     text += TripleText(triple);
     text += '\n';
-  }
-  return SavePrivateFile(path, [&](std::ostream& out) {
+  });
+  return SaveLearningFile(path, [&](std::ostream& out) {
     out << text;
   });
 }
@@ -159,7 +157,7 @@ bool PersonalModel::save(const std::string& path) const {
 std::vector<std::pair<std::string, uint32_t>> PersonalModel::counts() const {
   std::vector<std::pair<std::string, uint32_t>> result;
   result.reserve(triples_.size());
-  for (const auto& [triple, count] : triples_) result.emplace_back(TripleText(triple), count);
+  triples_.each([&](uint64_t triple, uint32_t count) { result.emplace_back(TripleText(triple), count); });
   std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) { return a.second != b.second ? a.second > b.second : a.first < b.first; });
   return result;
 }
@@ -168,7 +166,7 @@ bool PersonalModel::forget(const std::vector<std::string>& triples) {
   bool forgot = false;
   for (const std::string& text : triples) {
     uint64_t triple = 0;
-    if (ParseTriple(text, triple)) forgot |= triples_.erase(triple) > 0;
+    if (ParseTriple(text, triple)) forgot |= triples_.markRemoved(triple);
   }
   if (!forgot) return false;
   rebuild();

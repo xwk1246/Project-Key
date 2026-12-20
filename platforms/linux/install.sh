@@ -3,7 +3,7 @@
 #   curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/install.sh | sh
 # 1. The program, as a package the package manager can remove again: from the apt or dnf
 #    repository where one is built for the system (Debian 13, Ubuntu 24.04 and 22.04, Fedora 43 on
-#    x86_64); anywhere else built here from the latest release's source (apt, dnf or pacman).
+#    x86_64); anywhere else built here from the latest release's source (apt, dnf, zypper, pacman or Portage).
 # 2. What a package cannot do for the user: Fcitx5 as the input method and started at login,
 #    Project Key in Fcitx5's input methods, and on GNOME the extension turned on.
 # Run it as yourself, not with sudo: it asks for the password where it needs one, through sudo
@@ -54,6 +54,7 @@ command -v curl >/dev/null || die "需要 curl。"
 # shellcheck disable=SC1091
 . /etc/os-release
 arch=$(uname -m)
+case " ${ID:-} ${ID_LIKE:-} " in *suse*) suse=true ;; *) suse=false ;; esac  # Leap and Tumbleweed
 work=$(mktemp -d "${TMPDIR:-/tmp}/projectkey.XXXXXX")
 chmod 755 "$work"  # apt reads the downloaded package as its own user
 # A command that fails stops the script (set -e) without a word of its own: say so, not end silently.
@@ -166,7 +167,7 @@ build_deb() {
     apt-get install -y --no-install-recommends ca-certificates git curl make build-essential dpkg-dev debhelper \
       fakeroot cmake ninja-build g++ python3 pkg-config libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev \
       fcitx5-modules-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev libwayland-dev qt6-base-dev \
-      libadwaita-1-dev libsoup-3.0-dev libjson-glib-dev '"$qt5"
+      libadwaita-1-dev libsoup-3.0-dev libsecret-1-dev libssl-dev libjson-glib-dev '"$qt5"
   fetch_source
   step "建置套件（下載詞庫與模型，需要數分鐘）"
   # Ubuntu builds with debug symbols and LTO can exceed 5 GiB during dh_install.
@@ -183,24 +184,100 @@ build_deb() {
   as_root 'apt-get install -y --reinstall "$@"' "$src"/platforms/linux/dist/*.deb
 }
 
-build_rpm() {
+build_rpm() {  # $1: dnf or zypper
   step "安裝建置所需的套件"
-  as_root '
-    dnf install -y rpm-build make tar gzip findutils git curl cmake ninja-build gcc-c++ python3 pkgconf-pkg-config \
-      fcitx5-devel libxcb-devel cairo-devel pango-devel wayland-devel qt6-qtbase-devel libadwaita-devel \
-      libsoup3-devel json-glib-devel'
+  if [ "$1" = zypper ]; then
+    as_root '
+      zypper -n install rpm-build make tar gzip findutils git curl cmake ninja gcc-c++ python3 pkgconf-pkg-config \
+        fcitx5-devel libxcb-devel cairo-devel pango-devel wayland-devel qt6-base-devel libsecret-devel openssl-devel libadwaita-devel \
+        libsoup-devel json-glib-devel'
+  else
+    as_root '
+      dnf install -y rpm-build make tar gzip findutils git curl cmake ninja-build gcc-c++ python3 pkgconf-pkg-config \
+        fcitx5-devel libxcb-devel cairo-devel pango-devel wayland-devel qt6-qtbase-devel libsecret-devel openssl-devel libadwaita-devel \
+        libsoup3-devel json-glib-devel'
+  fi
   fetch_source
   step "建置套件（下載詞庫與模型，需要數分鐘）"
   sh "$src/platforms/linux/package-rpm.sh" >"$work/build.log" 2>&1 || build_failed
   step "安裝套件"
-  as_root 'dnf install -y "$@"' "$src"/platforms/linux/dist/*.rpm
+  if [ "$1" = zypper ]; then
+    # Built here, so signed by no one. The recommended toolkit modules (rpm/fcitx5-projectkey.spec)
+    # even where zypper is set to install only what is required.
+    as_root 'zypper -n install --allow-unsigned-rpm --recommends "$@"' "$src"/platforms/linux/dist/*.rpm
+  else
+    as_root 'dnf install -y "$@"' "$src"/platforms/linux/dist/*.rpm
+  fi
+}
+
+build_gentoo() {
+  step "透過 Portage 安裝下載工具"
+  as_root 'emerge --ask=n --oneshot --noreplace dev-vcs/git dev-lang/python'
+  fetch_source
+  # Fetch as the user before Portage enters its network sandbox.
+  "$src/tools/bigram-trainer/fetch-models.sh"
+  "$src/tools/fetch-mcbopomofo.sh" "$src/vendor/mcbopomofo"
+  "$src/tools/fetch-llama.sh" "$src/vendor/llama.cpp"
+
+  gentoo_version=$(sed -n 's/^project(fcitx5-projectkey VERSION \([0-9.]*\) .*/\1/p' "$src/platforms/linux/CMakeLists.txt")
+  printf '%s\n' "$gentoo_version" | grep -Eq '^[0-9]+(\.[0-9]+)+$' || die "無法辨識 Project Key 版本。"
+  overlay=$work/projectkey
+  pkg=$overlay/app-i18n/fcitx5-projectkey
+  mkdir -p "$overlay/profiles" "$overlay/metadata" "$pkg/files"
+  echo projectkey >"$overlay/profiles/repo_name"
+  printf 'masters = gentoo\nthin-manifests = true\n' >"$overlay/metadata/layout.conf"
+  tar -C "$src" --exclude=.git -cf "$pkg/files/source.tar" .
+  # Not in the Gentoo tree, so the overlay ships it and the emerge below accepts it.
+  mkdir -p "$overlay/licenses" && cp "$src/LICENSE" "$overlay/licenses/MITNC-1.0"
+  cat >"$pkg/fcitx5-projectkey-$gentoo_version.ebuild" <<'EBUILD'
+EAPI=8
+inherit cmake xdg
+
+DESCRIPTION="Project Key Zhuyin input method for Fcitx 5"
+HOMEPAGE="https://github.com/KoukeNeko/Project-Key"
+LICENSE="MITNC-1.0 CC-BY-SA-4.0 LGPL-2.1+ Unicode-3.0 Apache-2.0"
+SLOT="0"
+KEYWORDS="amd64 arm64"
+
+RDEPEND="app-i18n/fcitx:5[server,wayland]
+  x11-libs/libxcb x11-libs/cairo[X] x11-libs/pango dev-libs/wayland
+  dev-qt/qtbase:6[dbus,gui,network,widgets] app-crypt/libsecret
+  dev-libs/openssl x11-libs/libnotify >=gui-libs/libadwaita-1.5
+  net-libs/libsoup:3.0 dev-libs/json-glib"
+DEPEND="${RDEPEND}"
+BDEPEND="virtual/pkgconfig dev-util/wayland-scanner dev-lang/python"
+
+CMAKE_USE_DIR="${S}/platforms/linux"
+src_unpack() {
+  mkdir -p "${S}" || die
+  tar -C "${S}" -xf "${FILESDIR}/source.tar" || die
+}
+
+src_configure() {
+  # McBopomofo is EXCLUDE_FROM_ALL and its shared libraries are never installed.
+  local mycmakeargs=(
+    -DBUILD_SHARED_LIBS=OFF -DPROJECTKEY_QT=6 -DREQUIRE_MODELS=ON
+    -DMCBOPOMOFO="${S}/vendor/mcbopomofo"
+    -DPROJECTKEY_LLAMA="${S}/vendor/llama.cpp"
+  )
+  cmake_src_configure
+}
+
+src_install() {
+  cmake_src_install
+  rm -f "${ED}/usr/share/icons/hicolor/icon-theme.cache" || die
+}
+EBUILD
+  chmod -R a+rX "$overlay"
+  step "透過 Portage 建置並安裝 Project Key"
+  as_root 'PORTDIR_OVERLAY="$1" ACCEPT_LICENSE=MITNC-1.0 emerge --ask=n --usepkg-exclude=app-i18n/fcitx5-projectkey "$2"' "$overlay" "=app-i18n/fcitx5-projectkey-$gentoo_version"
 }
 
 build_arch() {
   step "安裝建置所需的套件"
   as_root '
     pacman -S --noconfirm --needed base-devel git cmake ninja python curl fcitx5 libxcb cairo \
-      pango wayland qt6-base libadwaita libsoup3 json-glib'
+      pango wayland qt6-base libsecret openssl libnotify libadwaita libsoup3 json-glib'
   fetch_source
   step "建置套件（下載詞庫與模型，需要數分鐘）"
   # Built without -s and -i, which would run sudo themselves: the dependencies are in place, and
@@ -217,7 +294,9 @@ repository=false
 [ "$arch" = x86_64 ] && [ -z "${PROJECTKEY_SOURCE:-}" ] && repository=true
 unsigned() { note "最新發行版本的資料套件缺少簽章，改自原始碼建置。"; }
 # Plain if/else throughout: in `a && f || g`, set -e does not apply inside f.
-if command -v apt-get >/dev/null; then
+if command -v emerge >/dev/null; then
+  build_gentoo
+elif command -v apt-get >/dev/null; then
   if [ "$repository" = true ] && { [ "$suite" = trixie ] || [ "$suite" = noble ] || [ "$suite" = jammy ]; }; then
     if signed_data_package deb; then
       install_from_apt_repository
@@ -228,21 +307,24 @@ if command -v apt-get >/dev/null; then
   else
     build_deb
   fi
+# Before dnf: openSUSE can have dnf too, but its packages go by openSUSE's names, not build_rpm's Fedora ones.
+elif command -v zypper >/dev/null; then
+  build_rpm zypper
 elif command -v dnf >/dev/null; then
   if [ "$repository" = true ] && [ "${ID:-}" = fedora ] && [ "${VERSION_ID:-}" = 43 ]; then
     if signed_data_package rpm; then
       install_from_dnf_repository
     else
       unsigned
-      build_rpm
+      build_rpm dnf
     fi
   else
-    build_rpm
+    build_rpm dnf
   fi
 elif command -v pacman >/dev/null; then
   build_arch
 else
-  die "不支援這個發行版（需要 apt、dnf 或 pacman）。可依 https://github.com/$REPO/tree/main/platforms/linux 自行建置。"
+  die "不支援這個發行版（需要 apt、dnf、zypper、pacman 或 emerge）。可依 https://github.com/$REPO/tree/main/platforms/linux 自行建置。"
 fi
 
 # ---- 2. The user's setup ----
@@ -279,6 +361,44 @@ if command -v im-config >/dev/null; then
   fi
 elif command -v imsettings-switch >/dev/null; then
   imsettings-switch -q fcitx5 || true  # Fedora
+elif [ "$suse" = true ]; then
+  # openSUSE: Fcitx5's autostart entry starts it only for INPUT_METHOD=fcitx5, which ~/.i18n sets
+  # (read by the login shell the session starts from). On GNOME the toolkits' variables too: apps
+  # left to GNOME's IBus reach Fcitx5's IBus frontend, whose preedit crashes GNOME Shell on Leap 16.0
+  # (fcitx5 5.1.13, libibus 1.5.33).
+  i18n=$HOME/.i18n
+  {
+    if [ -f "$i18n" ]; then grep -Ev '^(export +)?(INPUT_METHOD|GTK_IM_MODULE|QT_IM_MODULE|XMODIFIERS)=' "$i18n" || true; fi
+    echo 'export INPUT_METHOD=fcitx5'
+    case ":$desktop:" in
+      *:GNOME:*) printf '%s\n' 'export GTK_IM_MODULE=fcitx' 'export QT_IM_MODULE=fcitx' 'export XMODIFIERS=@im=fcitx' ;;
+    esac
+  } >"$i18n.new"
+  mv "$i18n.new" "$i18n"
+  case ":$desktop:" in
+    *:GNOME:*)
+      # And GNOME Shell's own fields, which use IBus whatever the variables say: with the frontend off,
+      # they have no input method instead of crashing the session.
+      fcitx_config=$config/fcitx5/config
+      # Fcitx5 drops an addon in DisabledAddons even when EnabledAddons lists it too.
+      if ! awk '/^\[/ { section = $0 } section == "[Behavior/DisabledAddons]" && /^[0-9]+=ibusfrontend$/ { found = 1 }
+                END { exit !found }' "$fcitx_config" 2>/dev/null; then
+        mkdir -p "$config/fcitx5"
+        touch "$fcitx_config"
+        awk '
+          /^\[/ { if (section == "[Behavior/DisabledAddons]") { print n + 0 "=ibusfrontend"; added = 1 } section = $0 }
+          # The index after the largest: indices can skip (1=foo alone).
+          section == "[Behavior/DisabledAddons]" && /^[0-9]+=/ { i = substr($0, 1, index($0, "=") - 1) + 0; if (i >= n) n = i + 1 }
+          { print }
+          END {
+            if (section == "[Behavior/DisabledAddons]") print n + 0 "=ibusfrontend"
+            else if (!added) printf "\n[Behavior/DisabledAddons]\n0=ibusfrontend\n"
+          }
+        ' "$fcitx_config" >"$fcitx_config.new"
+        mv "$fcitx_config.new" "$fcitx_config"
+      fi
+      ;;
+  esac
 fi
 kwin_starts_it=false
 case ":$desktop:" in
@@ -387,7 +507,7 @@ esac
 # double-width Han characters cannot misalign a right edge.
 version=$(dpkg-query -W -f '${Version}' fcitx5-projectkey 2>/dev/null || rpm -q --qf '%{VERSION}' fcitx5-projectkey 2>/dev/null ||
   pacman -Q fcitx5-projectkey 2>/dev/null | cut -d' ' -f2) || version=
-version=${version%%-*}  # without the package revision
+version=${gentoo_version:-${version%%-*}}  # without the package revision
 line() { printf '  %s│%s %s\n' "$dim" "$plain" "$*"; }
 row() { printf '  %s│%s   %s%s%s  %s\n' "$dim" "$plain" "$dim" "$1" "$plain" "$2"; }
 printf '\n  %s╭─%s %sProject Key%s%s 已安裝\n' "$dim" "$plain" "$bold" "${version:+ $version}" "$plain"

@@ -3,7 +3,7 @@
 # X11 or as a Wayland input method popup, and the settings windows (Settings/).
 # build.sh fetches McBopomofo (MIT) into build/mcbopomofo and points MCBOPOMOFO here.
 cmake_minimum_required(VERSION 3.16)
-project(fcitx5-projectkey VERSION 0.19.5 LANGUAGES C CXX)
+project(fcitx5-projectkey VERSION 0.20.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -43,7 +43,9 @@ add_subdirectory("${MCBOPOMOFO}/Source/Engine" mcbopomofo EXCLUDE_FROM_ALL)
 target_compile_options(McBopomofoLMLib PRIVATE "SHELL:-include iterator")
 
 # What it learns, which the settings windows also list and delete (core/engine/model/LearningRecords.h).
-add_library(learning STATIC "${CORE}/model/PersonalModel.cpp" "${CORE}/model/UserChoices.cpp" "${CORE}/model/LearningRecords.cpp")
+pkg_check_modules(STORAGE REQUIRED IMPORTED_TARGET libsecret-1 libcrypto)
+add_library(learning STATIC Sources/Storage.cpp "${CORE}/model/PersonalModel.cpp" "${CORE}/model/UserChoices.cpp" "${CORE}/model/LearningRecords.cpp")
+target_link_libraries(learning PRIVATE PkgConfig::STORAGE)
 target_include_directories(learning PUBLIC "${CORE}" PRIVATE "${MCBOPOMOFO}/Source/Engine")  # CharModel.h includes MemoryMappedFile.h
 # The engine shared with macOS, Windows and iOS.
 add_library(engine STATIC "${CORE}/model/Lexicon.cpp" "${CORE}/model/LatticeDecoder.cpp" "${CORE}/model/CharModel.cpp" "${CORE}/engines/Composer.cpp" "${CORE}/engines/GridComposer.cpp" "${CORE}/engines/zhuyin/ZhuyinComposer.cpp" "${CORE}/engines/pinyin/Reading.cpp" "${CORE}/engines/pinyin/PinyinIndex.cpp" "${CORE}/engines/pinyin/PinyinComposer.cpp" "${CORE}/engines/japanese/JapaneseComposer.cpp" "${CORE}/model/Bigram.cpp" "${CORE}/model/SentenceModel.cpp" "${CORE}/model/MixedWords.cpp" "${CORE}/model/EnglishWords.cpp" "${CORE}/controller/Controller.cpp" "${CORE}/controller/Environment.cpp" "${CORE}/controller/DictationController.cpp" "${CORE}/controller/ModeSwitch.cpp" "${CORE}/controller/CandidateGrid.cpp" "${CORE}/controller/Display.cpp" "${CORE}/common/Settings.cpp" "${CORE}/model/InputMacro.cpp")
@@ -77,7 +79,7 @@ if(PROJECTKEY_LLAMA)
   target_link_libraries(projectkey-speech PRIVATE llama mtmd)
 endif()
 
-foreach(test ComposerTest ControllerTest JapaneseEval)
+foreach(test ComposerTest ControllerTest JapaneseEval RefineReplay)
   add_executable(${test} "${CORE}/Tests/${test}.cpp")
   target_link_libraries(${test} engine)
 endforeach()
@@ -139,11 +141,17 @@ else()
   message(STATUS "libadwaita 1.5, libsoup 3 or json-glib missing: building only the Qt settings window")
 endif()
 # The 進階模型 row, only where the addon can use what it downloads.
+# And the 麥克風 row, which lists the microphones as the addon's recording finds them.
 if(PROJECTKEY_LLAMA)
-  target_compile_definitions(projectkey-settings-qt PRIVATE PROJECTKEY_ADVANCED_MODEL)
+  set(SETTINGS_WINDOWS projectkey-settings-qt)
   if(ADWAITA_FOUND)
-    target_compile_definitions(projectkey-settings-gtk PRIVATE PROJECTKEY_ADVANCED_MODEL)
+    list(APPEND SETTINGS_WINDOWS projectkey-settings-gtk)
   endif()
+  foreach(window ${SETTINGS_WINDOWS})
+    target_compile_definitions(${window} PRIVATE PROJECTKEY_ADVANCED_MODEL)
+    target_sources(${window} PRIVATE "${CORE}/speech/Microphone.cpp")
+    target_link_libraries(${window} PRIVATE vendor::miniaudio ${CMAKE_DL_LIBS})
+  endforeach()
 endif()
 
 install(TARGETS projectkey DESTINATION "${FCITX_INSTALL_LIBDIR}/fcitx5")
@@ -219,6 +227,21 @@ foreach(file data.txt bigram.bin chars.bin models-version.txt)
     install(FILES "${TRAINED}/${file}" DESTINATION "${DATA_DIR}")
   endif()
 endforeach()
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(LEXICON_SOURCE "${MCBOPOMOFO}/Source/Data/data.txt")
+if(EXISTS "${TRAINED}/data.txt")
+  set(LEXICON_SOURCE "${TRAINED}/data.txt")
+endif()
+set(LEXICON_COMPILER "${CMAKE_CURRENT_SOURCE_DIR}/../../tools/compile-lexicon.py")
+set(FLAT_LEXICON "${CMAKE_CURRENT_BINARY_DIR}/data.txt.pklx")
+add_custom_command(OUTPUT "${FLAT_LEXICON}"
+  COMMAND Python3::Interpreter "${LEXICON_COMPILER}" "${LEXICON_SOURCE}" "${FLAT_LEXICON}"
+  DEPENDS "${LEXICON_COMPILER}" "${LEXICON_SOURCE}" VERBATIM)
+add_custom_target(flat-lexicon ALL DEPENDS "${FLAT_LEXICON}")
+add_executable(FlatLexiconTest "${CORE}/Tests/FlatLexiconTest.cpp")
+target_link_libraries(FlatLexiconTest engine)
+add_dependencies(FlatLexiconTest flat-lexicon)
+install(FILES "${FLAT_LEXICON}" DESTINATION "${DATA_DIR}")
 if(EXISTS "${TRAINED}/japanese.txt")  # optional: 日's lexicon and its notices (tools/bigram-trainer/japanese.py)
   install(FILES ../../core/data/japanese-context.bin ../../core/data/japanese-sentence.bin ../../core/data/JAPANESE-SENTENCE-NOTICE.txt ../../core/data/japanese-postal.txt ../../core/data/jmnedict.tsv ../../core/data/JMNEDICT-NOTICE.txt "${TRAINED}/japanese.txt" "${TRAINED}/japanese-bigram.bin" "${TRAINED}/japanese-readings.tsv" "${TRAINED}/JAPANESE-NOTICE.txt" DESTINATION "${DATA_DIR}")
 endif()
