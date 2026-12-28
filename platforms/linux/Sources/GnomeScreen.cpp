@@ -100,6 +100,7 @@ class GnomeScreen final : public Screen {
     return fcitx::Rect(left, top, left + static_cast<int>(std::lround(anchor.width() / unit * s)),
                        top + static_cast<int>(std::lround(anchor.height() / unit * s)));
   }
+  bool repeatsOldCaret() const override { return geometry_.x11StageWidth > 0; }
   int width() const override { return static_cast<int>(std::lround(geometry_.areaWidth * geometry_.scale)); }
   int height() const override { return static_cast<int>(std::lround(geometry_.areaHeight * geometry_.scale)); }
   float scale() const override { return static_cast<float>(geometry_.scale); }
@@ -235,19 +236,25 @@ class GnomeWindow final : public Window {
     // The extension moves the place onto the monitor's pixel grid.
     message << id_ << frame.x / g.scale + g.areaX << frame.y / g.scale + g.areaY
             << static_cast<int32_t>(frame.width) << static_cast<int32_t>(frame.height) << file << blurred
-            << static_cast<int32_t>(std::lround(kWindowRadius * g.scale));
+            << static_cast<int32_t>(std::lround(cornerRadius * g.scale));
     message.send();
   }
 
  private:
   // The image's rows, without the padding Cairo may put after each.
   bool write(const std::string& file) const {
-    int fd = open(file.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-    if (fd < 0) return false;
+    if (!image_ || cairo_surface_status(image_) != CAIRO_STATUS_SUCCESS ||
+        frame.width <= 0 || frame.height <= 0 ||
+        cairo_image_surface_get_width(image_) != frame.width ||
+        cairo_image_surface_get_height(image_) != frame.height) return false;
     const unsigned char* data = cairo_image_surface_get_data(image_);
-    int stride = cairo_image_surface_get_stride(image_);
-    size_t row = static_cast<size_t>(frame.width) * 4;
-    size_t total = row * static_cast<size_t>(frame.height);
+    const int stride = cairo_image_surface_get_stride(image_);
+    const size_t row = static_cast<size_t>(frame.width) * 4;
+    if (!data || stride <= 0 || static_cast<size_t>(stride) < row ||
+        static_cast<size_t>(frame.height) > SIZE_MAX / static_cast<size_t>(stride)) return false;
+    const size_t total = row * static_cast<size_t>(frame.height);
+    int fd = open(file.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0) return false;
     auto writeAll = [&](const unsigned char* ptr, size_t len) {
       while (len > 0) {
         ssize_t n = ::write(fd, ptr, len);

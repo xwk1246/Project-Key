@@ -5,6 +5,7 @@
 // (日's kana keys, Zhuyin's inline English, 拼音's spellings) stays on that engine.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -23,6 +24,11 @@ class IComposer {
  public:
   using Profile = DecodeProfile;
   static constexpr char kAnyTone = LatticeDecoder::kAnyTone;
+
+  // The syllables of a candidate's reading: '-' joins them, but is the key itself in a mark's (_literal_-).
+  static size_t SyllableCount(const std::string& reading) {
+    return reading.starts_with('_') ? 1 : static_cast<size_t>(std::count(reading.begin(), reading.end(), '-')) + 1;
+  }
 
   enum class KeyResult { kHandled, kInvalid };
 
@@ -68,7 +74,10 @@ class IComposer {
   virtual void setTextBefore(const std::string& text) = 0;
   virtual void clear() = 0;
   virtual void setSentenceModel(std::shared_ptr<const SentenceModel> sentences) = 0;
+  virtual void setBidirectionalModel(std::shared_ptr<const SentenceModel>) {}
   virtual void setDeferredRerank(bool deferred) = 0;
+  // Whether a syllable still open is reranked with the rest: once a key, too much for the thread that takes the keys.
+  virtual void setRerankOpen(bool) {}
   virtual void setOpenWord(bool openWord) = 0;
   virtual bool refinePending() const = 0;
   virtual bool refine() = 0;

@@ -16,6 +16,7 @@
 #include <numeric>
 
 #include "common/Utf8.h"
+#include "speech/Dictation.h"
 #include "ggml-alloc.h"
 #include "ggml-backend.h"
 #include "ggml-cpu.h"
@@ -268,21 +269,7 @@ std::pair<int, int> Loops(const std::vector<int>& ids, int longest = 64) {
 std::vector<std::pair<size_t, size_t>> SplitAtPauses(const std::vector<float>& wave, int rate) {
   size_t n = wave.size(), size = static_cast<size_t>(kWindowSeconds * rate), hop = rate / 100;
   if (n <= static_cast<size_t>(kSinglePassSeconds * rate)) return {{0, n}};
-  std::vector<double> energy(n / hop);
-  for (size_t f = 0; f < energy.size(); f++) {
-    double sum = 0;
-    for (size_t i = f * hop; i < (f + 1) * hop; i++) sum += double(wave[i]) * wave[i];
-    energy[f] = sum / hop;
-  }
-  std::vector<double> smooth(energy.size());  // 300 ms moving average, numpy convolve mode='same'
-  for (size_t f = 0; f < energy.size(); f++) {
-    double sum = 0;
-    for (int j = -15; j < 15; j++) {
-      int64_t at = static_cast<int64_t>(f) + j;
-      if (at >= 0 && at < static_cast<int64_t>(energy.size())) sum += energy[at];
-    }
-    smooth[f] = sum / 30;
-  }
+  std::vector<double> smooth = SmoothedEnergy(wave, rate);
   std::vector<std::pair<size_t, size_t>> out;
   size_t start = 0;
   while (n - start > size) {
@@ -921,7 +908,7 @@ bool BlackBear::Recognizes(const std::string& encoderPath) {
   return ours;
 }
 
-std::unique_ptr<BlackBear> BlackBear::Load(const std::string& dir, int threads) {
+std::unique_ptr<BlackBear> BlackBear::Load(const std::string& dir, int threads, bool (*abandoned)(void*), void* data) {
   static std::once_flag quiet;
   std::call_once(quiet, [] { llama_log_set([](ggml_log_level, const char*, void*) {}, nullptr); });
 #ifdef __GLIBC__
@@ -932,6 +919,7 @@ std::unique_ptr<BlackBear> BlackBear::Load(const std::string& dir, int threads) 
 #endif
   std::unique_ptr<BlackBear> model(new BlackBear());
   if (!model->impl_->load(Path(dir), threads)) return nullptr;
+  ggml_backend_cpu_set_abort_callback(model->impl_->cpu, abandoned, data);
 #ifdef __GLIBC__
   malloc_trim(0);
 #endif

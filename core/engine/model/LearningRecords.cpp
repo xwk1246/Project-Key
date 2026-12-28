@@ -6,6 +6,7 @@
 #include <map>
 #include <sstream>
 
+#include "common/LearningFile.h"
 #include "common/Utf8.h"
 #include "model/PersonalModel.h"
 #include "model/UserChoices.h"
@@ -43,6 +44,8 @@ std::vector<Choice> Choices(const std::filesystem::path& folder) {
 }
 
 bool ForgetChoices(const std::filesystem::path& folder, const std::vector<Choice>& forgotten) {
+  LearningFile::Lock lock(ChoicesFile(folder, false));
+  if (!lock) return false;
   for (bool pinyin : {false, true}) {
     UserChoices choices;
     std::string path = ChoicesFile(folder, pinyin);
@@ -74,6 +77,8 @@ std::vector<Typed> TypedText(const std::filesystem::path& folder) {
 bool ForgetTyped(const std::filesystem::path& folder, const std::vector<std::string>& triples) {
   PersonalModel personal;
   std::string path = PersonalFile(folder);
+  LearningFile::Lock lock(path);
+  if (!lock) return false;
   if (!personal.load(path)) return false;
   return !personal.forget(triples) || personal.save(path);
 }

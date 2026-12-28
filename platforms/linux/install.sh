@@ -162,8 +162,10 @@ fi
 step "將 Project Key 加入 Fcitx5 的輸入法"
 profile=$config/fcitx5/profile
 was_running=false
+already_added=false
 pgrep -u "$(id -u)" -x fcitx5 >/dev/null && was_running=true
 if [ -f "$profile" ] && grep -qx 'Name=projectkey' "$profile"; then
+  already_added=true
   note "已加入。"
 else
   # Fcitx5 writes the profile as it exits, so it is stopped before the profile changes.
@@ -257,8 +259,12 @@ row "更新" "取得新的原始碼後，再執行一次 platforms/linux/install
 row "移除" "platforms/linux/uninstall.sh"
 printf '  %s╰─%s\n\n' "$dim" "$plain"
 if [ "$graphical" = true ] && command -v projectkey-settings >/dev/null; then
-  # The welcome window: shows the input method added and lets the user try typing.
-  nohup projectkey-settings --welcome >/dev/null 2>&1 &
+  # Fresh install opens the 2-step welcome window; upgrades open the independent post-update summary once.
+  if [ "$already_added" = true ]; then
+    nohup projectkey-settings --whats-new-auto >/dev/null 2>&1 &
+  else
+    nohup projectkey-settings --welcome >/dev/null 2>&1 &
+  fi
 fi
 }
 

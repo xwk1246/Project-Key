@@ -4,6 +4,7 @@
 #include <cctype>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace ProjectKey {
 
@@ -32,7 +33,6 @@ enum class Setting {
   kRowWidth,            // 候選列寬度: 0 自動, the row shown folded packs its candidates at their own width; 1 固定, always on the grid's
   kKeyboardLayout,      // 0 大千, 1 倚天, 2 許氏, 3 倚天 26 鍵, 4 IBM; from 5 the romanizations in Romanization's
                         // order: 5 漢語拼音 to 15 德式拼音, then 16 微軟雙拼 to 23 國標雙拼
-  kAssociatedPhrases,   // 聯想詞: after Enter or Tab commits, a row offers the phrases that commonly follow its last word
   kDictation,           // 語音輸入: holding the right Alt (Option) key records, and what was said is typed (SpeechModel.h)
   kSimplified,          // 簡體中文: the switch between 繁 and 簡 is offered, and what goes to the app is Simplified (SimplifiedClient) unless kTraditional
   kSimplifiedToggle,    // the platform's shortcut switches kTraditional
@@ -45,6 +45,7 @@ enum class Setting {
   kModePerApp,          // each app keeps its language, script and width (Controller::showMode); off, one mode for all
   kShowModeOnFocus,     // display the current input mode when a field takes focus
   kInputWindow,         // 獨立輸入視窗: the sentence shows only in the panel's proof row, and the app a placeholder (Controller::refresh)
+  kInputWindowScale,    // 獨立輸入視窗縮放比例: scale percent (80 to 200) for the separate input window alone
   kBadgeColor,          // 切換提示色, Metrics::Colors::BadgeColor; 9, the default, follows kThemeColor
   kCustomBadgeColor,    // the user's own 切換提示色, 0xRRGGBB
   kVertical,            // 候選字排列 直式: a page of kGridColumns' count, one per line; ↑↓ move, ←→ turn pages, never unfolds
@@ -55,8 +56,8 @@ enum class Setting {
                         // 3 無動作 does nothing
   kReturnAction,        // Enter 鍵, with a composition: 0 原樣送出 sends it as shown (pinyin's letters, an untoned syllable's
                         // Zhuyin), 1 送出整句 commits as Tab does
-  kSpeechModel,         // 語音模型 dictation uses, each downloaded into a folder of its own (SpeechFolder): 0 台灣黑熊
-                        // BlackBear-ASR, 1 Qwen3-ASR
+  kSpeechModel,         // 語音模型 every mode dictated with before kAutomaticSpeech, each downloaded into a folder of its
+                        // own (SpeechFolder): 0 台灣黑熊 BlackBear-ASR, 1 Qwen3-ASR; KeepSpeechModel moves it into kSpeechChinese's
   kEmojiList,           // 表情符號表: ~ opens the emoji groups; off, it types ～ as any punctuation. A platform with a
                         // key of its own for them turns this off and sets KeyEvent::emojiList
   kWheelScroll,         // 滾輪捲動候選列: the wheel over the candidate window moves a row at a time (scrollCandidates);
@@ -78,7 +79,7 @@ enum class Setting {
   kSwitchLife,          // presses per key before a reminder, 0 disables it
   kControlPunctuation,  // 標點組合鍵: 0 Shift, as macOS' Zhuyin; 1 Ctrl, as Microsoft 注音: in 中, Ctrl with , . ' ; /
                         // and Ctrl+Shift with 1 / ; type full-width punctuation (Composer::insertPunctuation),
-                        // and Shift's < > " ? : ! type themselves
+                        // and in Zhuyin Shift's < > " ? : ! are those marks, as wide as kHalfWidthPunctuation has them
   kAddWordCursor,       // 加詞後游標: after Shift+arrow + Enter adds a word: 0 移到選取尾端, 1 移到句尾, 2 停在原地
   kShuangpinKeys,       // 雙拼顯示按鍵: the composition shows 雙拼's keys as typed, run together, not their 漢語拼音
   kSelectionKeys,       // 選字鍵, the keys picking from the selection's row while choosing: 0 123456789, 1 asdfghjkl,
@@ -91,8 +92,25 @@ enum class Setting {
   kJapanesePrivate,      // Disable learning, typing statistics and reconversion in Japanese.
   kJapaneseTraditional,  // Show kana until explicit conversion.
   kShiftSide,            // 切換語言的 Shift, with kShiftToggle on: the ShiftKey whose tap switches; the other side's taps do not
-  kHalfWidthPunctuation,  // 半形標點: in 中, a mark with a half-width form (HalfWidthPunctuation) goes into the composition in that form
+  kHalfWidthPunctuation,  // 標點寬度: in 中, a mark with a half-width form (HalfWidthPunctuation) goes into the composition
+                          // 0 as it is, 1 in that form, 2 自訂: in that form if kHalfWidthMarks has it (TypesHalfWidth)
+  kHalfWidthMarks,        // 自訂標點寬度: a bit per kWidthMarks, 1 for half-width
+  kBackslashKey,         // \ 鍵輸入反斜線: in 中, the \ key types itself; off, it types 、, as Apple's Zhuyin keyboard prints
+  kSymbolKeyboard,       // 鍵盤式符號表: ` opens the 4-row keyboard symbol table (SymbolKeyboard); off, McBopomofo's symbol list
   kCjkSpacing,           // 中英間加空格: what a composition sends in 中 has a space between Han and ASCII letters or digits (CjkSpaced)
+  kZhuyinReconversion,   // 送出後重選注音詞: Shift+Backspace right after a Zhuyin sentence is sent reselects a word of it (InPlaceReview)
+  kAutomaticSpeech,     // 依輸入模式自動選擇: dictation listens with 台灣黑熊 in 中, Qwen3-ASR in 英 and 日; off, with the
+                        // model kSpeechChinese, kSpeechEnglish or kSpeechJapanese names for the mode, in kSpeechModel's
+                        // numbers. Either way, with one downloaded, with that one (ResolveSpeechModel)
+  kSpeechChinese,
+  kSpeechEnglish,
+  kSpeechJapanese,
+  kGameMode,            // 遊戲模式: in a game the input method takes no key until its chat is open (GameMode)
+  kOcr,                 // 螢幕取字（OCR）: Shottr-style region capture for on-device text & QR recognition
+  kOcrAction,           // 辨識後動作 (OcrAction): 0 複製到剪貼簿, 1 複製並輸入至游標處, 2 僅輸入至游標處
+  kOcrKeepLineBreaks,   // 保留換行: preserve line breaks by default (toggleable per capture in the Toast)
+  kOcrQrCode,           // 同時辨識 QR Code: decode QR codes in the selected area
+  kOcrEngine,           // 辨識引擎 (OcrEngineMode): 0 系統內建, 1 本機離線模型
   kCount,               // not a setting: how many there are, for a platform that registers every default
 };
 
@@ -115,7 +133,38 @@ class Settings {
   static const char* Name(Setting setting);
   // 自訂選字鍵, as typed, stored as text under kCustomSelectionKeys; empty where the platform has none.
   virtual std::string customSelectionKeys() const { return {}; }
+  // The apps 遊戲模式 knows (GameApps.h), stored as text under kGameApps; nothing where the platform has none.
+  virtual std::string gameApps() const { return {}; }
+  virtual void setGameApps(const std::string&) {}
 };
+
+// 自訂標點寬度's marks: full-width, half-width, name. A mark's bit in kHalfWidthMarks is its place here, so new
+// ones go last. The first kPunctuationMarks are 標點, the rest 符號.
+inline constexpr const char* kWidthMarks[][3] = {
+    {"，", ",", "逗號"}, {"。", ".", "句號"}, {"；", ";", "分號"}, {"：", ":", "冒號"}, {"？", "?", "問號"},
+    {"！", "!", "驚嘆號"}, {"（）", "()", "括號"},
+    {"＠", "@", "At 符號"}, {"＃", "#", "井號"}, {"＄", "$", "錢號"}, {"％", "%", "百分號"}, {"＆", "&", "And 符號"},
+    {"＊", "*", "星號"}, {"＋", "+", "加號"}, {"＝", "=", "等號"}, {"｜", "|", "直線"}, {"～", "~", "波浪號"},
+    {"＿", "_", "底線"}, {"＜＞", "<>", "角括號"}, {"＂", "\"", "雙引號"},
+};
+// The nth character of a mark, half-width or full: （ and ） have a button each, which switch together, as ＜ and ＞.
+inline std::string WidthMarkCharacter(const char* const (&mark)[3], bool half, size_t n) {
+  return half ? std::string(1, mark[1][n]) : std::string(mark[0] + 3 * n, 3);  // full-width ones are 3 bytes of UTF-8
+}
+inline constexpr int kPunctuationMarks = 7;
+inline constexpr int kDefaultHalfWidthMarks = 0xfff80;  // 符號
+
+// Whether 標點寬度 types a mark as half, its half-width form. 自訂 leaves one not in kWidthMarks full-width.
+inline bool TypesHalfWidth(const Settings& settings, std::string_view half) {
+  int width = settings.get(Setting::kHalfWidthPunctuation);
+  if (width != 2) return width != 0;
+  int bit = 1;
+  for (const auto& mark : kWidthMarks) {
+    if (std::string_view(mark[1]).find(half) != std::string_view::npos) return (settings.get(Setting::kHalfWidthMarks) & bit) != 0;
+    bit <<= 1;
+  }
+  return false;
+}
 
 inline constexpr char kCustomSelectionKeys[] = "CustomSelectionKeys";
 

@@ -5,24 +5,16 @@ set -eu
 
 # ControllerTest tests 日 only with japanese.txt beside the dictionary it is given, as the addon finds them.
 TRAINED=../../tools/bigram-trainer/.cache
-if [ -f "$TRAINED/japanese.txt" ]; then
-  ln -sf "$PWD/../../core/data/japanese-context.bin" "$MCB/Source/Data/japanese-context.bin"
-  ln -sf "$PWD/../../core/data/japanese-sentence.bin" "$MCB/Source/Data/japanese-sentence.bin"
-  ln -sf "$PWD/../../core/data/JAPANESE-SENTENCE-NOTICE.txt" "$MCB/Source/Data/JAPANESE-SENTENCE-NOTICE.txt"
-  ln -sf "$PWD/../../core/data/jmnedict.tsv" "$MCB/Source/Data/jmnedict.tsv"
-  ln -sf "$PWD/../../core/data/JMNEDICT-NOTICE.txt" "$MCB/Source/Data/JMNEDICT-NOTICE.txt"
-  ln -sf "$PWD/../../core/data/japanese-postal.txt" "$MCB/Source/Data/japanese-postal.txt"
-  for file in japanese.txt japanese-bigram.bin japanese-readings.tsv; do ln -sf "$PWD/$TRAINED/$file" "$MCB/Source/Data/$file"; done
-else
-  echo "no $TRAINED/japanese.txt: testing without 日"
-fi
+../../tools/link-test-data.sh "$MCB/Source/Data"
 LEXICON="$TRAINED/data.txt"
 if [ ! -f "$LEXICON" ]; then LEXICON="$MCB/Source/Data/data.txt"; fi
 "$BUILD/FlatLexiconTest" "$LEXICON" "$BUILD/data.txt.pklx"
-for test in ComposerTest ControllerTest; do
+for test in ComposerTest ControllerTest GermanKeyboardTest; do
   "$BUILD/$test" "$MCB/Source/Data/data.txt"
 done
+"$BUILD/OcrTest"
 "$BUILD/RowsTest"
 "$BUILD/DictationShortcutTest"
+"$BUILD/CommitBatchTest"
 "$BUILD/PoolStressTest" 5
 sh ./test-profile.sh

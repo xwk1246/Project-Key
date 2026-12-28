@@ -6,8 +6,10 @@ the program reads at run time; each can be replaced or removed, and the program
 falls back to McBopomofo's dictionary and ranking without them.
 
 bigram.bin, chars.bin
-  Word and character n-gram statistics trained on a Taiwan Traditional Chinese
-  corpus (~164M characters) composed from:
+  Word (bigram.bin, trained on ~267M characters of Taiwan Traditional Chinese
+  corpus including government press releases and multi-domain text with
+  min_count=4) and character (chars.bin, ~164M characters) n-gram statistics
+  composed from:
   - Taiwan Traditional Chinese web text from agentlans/fineweb2-chinese
     (https://huggingface.co/datasets/agentlans/fineweb2-chinese,
     TAIWAN.jsonl.zst, derived from HuggingFaceFW/fineweb-2), under the Open
@@ -19,8 +21,8 @@ bigram.bin, chars.bin
     Data Commons Attribution License (ODC-By) v1.0, which covers the
     collection; the pages come from Common Crawl, are also subject to its
     Terms of Use (https://commoncrawl.org/terms-of-use), and remain under
-    their authors' copyright. These two files use about 14.9M characters of
-    it.
+    their authors' copyright. chars.bin uses about 14.9M characters of it;
+    bigram.bin and the neural models include additional cleaned .tw passages.
   - Taiwan Traditional Chinese Q&A from twinkle-ai/tw-reasoning-instruct-50k
     (https://huggingface.co/datasets/twinkle-ai/tw-reasoning-instruct-50k),
     under the MIT License; its dataset card states that the reasoning content
@@ -57,28 +59,40 @@ bigram.bin, chars.bin
   a news byline (such as 記者…／ or 中央社) were removed, and so was any line
   that also appears on such a page. Openly licensed news (Wikinews, above) and the
   government press releases are kept.
+  In addition to the shared base sources above (164M characters for chars.bin),
+  bigram.bin (~267M characters, strictly 6-gram folded-decontaminated against
+  all evaluation sets) also draws from the expanded multi-domain sources listed
+  under sentence.bin below (except Tatoeba and colloquial.py): Wikimedia sister
+  projects (Chinese Wikibooks, Wikivoyage, and Wikinews dumps under CC BY-SA 4.0
+  / CC BY 2.5 & 4.0), MOE dictionary definitions and example sentences,
+  OpenSubtitles v2018 zh_tw, YODAS2 zh-TW transcripts (espnet/yodas2,
+  https://huggingface.co/datasets/espnet/yodas2, CC BY 3.0), g0v Slack #rand0m,
+  author-authorized blog texts by Elvis Dragon Mao, and Traditional Chinese
+  open-source technical documentation (MDN Web Docs, Python, Rust Book, Godot,
+  VS Code, Chromium, AOSP, Laravel, React, Rails, Elixir School, Astro, Hexo,
+  Node.js, Roslyn, Gitea, tldr, MozTW, and McBopomofo under their respective
+  open-source / CC documentation licenses).
   No source text is included. These two files are licensed under CC BY-SA 4.0.
 
 sentence.bin
-  Character-level GPT-2 weights (8 layers, width 512, about 29.7M parameters,
-  stored as 8-bit integers) trained with tools/lm-trainer on the sources above
-  and the ones below. Starting from a model trained on a mix of about 778M
-  characters (counting repeated parts), it was distilled from that model and
-  a second model of this project trained only on these sources, then
-  fine-tuned on 30,596 typing cases drawn from this text, towards a target
-  that adds the scores of Gemma 4 E4B (google/gemma-4-E4B,
+  Character-level GPT-2 weights (12 layers, 8 heads, width 512, about 42.3M
+  parameters, stored as Group-32 symmetric 4-bit integers with FP16 scales
+  and row-wise INT8 token embeddings in PKSM0003 format) trained
+  with tools/lm-trainer on the sources above and the ones below. Starting from
+  a multi-domain Taiwan Traditional Chinese corpus (strictly 6-gram folded-
+  decontaminated against all evaluation sets), it was distilled from a larger
+  120M teacher and refined with engine-aligned listwise distillation toward a
+  super-teacher combining Gemma 4 E4B (google/gemma-4-E4B,
   https://huggingface.co/google/gemma-4-E4B, by Google DeepMind, under the
   Apache License 2.0 according to its model card,
-  https://ai.google.dev/gemma/docs/gemma_4_license) to those of the two
-  models. Gemma only scored candidate sentences: no text it wrote was trained
-  on, and it is not included. The result was then trained further on the
-  government press releases listed above, mixed with an equal amount of the
-  other text and held close to its earlier outputs, and its weights were
-  averaged with the earlier ones (70% new, 30% earlier), followed by a short
-  pass repeating one sentence a user reported as mistyped. A subsequent pass
-  fine-tuned on proper-noun contexts drawn from the listed sources, mixed with
-  replay from the training corpus and held close to its earlier outputs, and
-  averaged with the earlier weights (30% new, 70% earlier).
+  https://ai.google.dev/gemma/docs/gemma_4_license) and Breeze-7B-Instruct-v1_0
+  (MediaTek-Research/Breeze-7B-Instruct-v1_0,
+  https://huggingface.co/MediaTek-Research/Breeze-7B-Instruct-v1_0, by MediaTek
+  Research, under the Apache License 2.0), followed by orthogonal domain-
+  balanced refinement (wiki, academic, prose, legal/gov) and WiSE-FT weight
+  averaging. Gemma and Breeze only scored candidate sentences: no text they
+  wrote was trained on (other than the rewritten Legislative Yuan Gazette
+  passages already listed above), and neither model is included.
   - Blog and personal site texts from 毛哥EM資訊密技 (https://emtech.cc/),
     elvismao.com (https://elvismao.com/zh-Hant/), and Chinese Wikipedia
     Template:User_Edit_Mr.
@@ -87,9 +101,17 @@ sentence.bin
     the Wikipedia page is also under CC BY-SA 4.0.
   - Chinese Wikipedia (wikimedia/wikipedia 20231101.zh,
     https://huggingface.co/datasets/wikimedia/wikipedia, second and third of
-    its six shards), by Wikipedia contributors, under CC BY-SA 4.0
-    (https://creativecommons.org/licenses/by-sa/4.0/), converted to Taiwan
-    Traditional Chinese with OpenCC.
+    its six shards) and Chinese Wikimedia sister projects (Wikibooks,
+    Wikivoyage, Wikinews, https://dumps.wikimedia.org/), by Wikimedia
+    contributors, under CC BY-SA 4.0 (Wikinews under CC BY 2.5 / CC BY 4.0),
+    converted to Taiwan Traditional Chinese with OpenCC.
+  - YODAS2 Traditional Chinese speech transcripts (espnet/yodas2,
+    https://huggingface.co/datasets/espnet/yodas2), under CC BY 3.0.
+  - Traditional Chinese open-source developer documentation (MDN Web Docs,
+    Python, Rust Book, Godot, VS Code, Chromium, AOSP, Laravel, React, Rails,
+    Elixir School, Astro, Hexo, Node.js, Roslyn, Gitea, tldr, MozTW,
+    McBopomofo) under their respective open-source or CC documentation
+    licenses.
   - Definitions and example sentences of 《重編國語辭典修訂本》
     (dict_revised_2015_20260929) and 《國語辭典簡編本》
     (dict_concised_2014_20260929), 中華民國教育部 (Ministry of Education,
@@ -114,6 +136,34 @@ sentence.bin
     the channel releases under CC0 1.0; messages marked as not released are
     left out.
   - Sentences written by this project's tools/lm-trainer/colloquial.py.
+  No source text is included. This file is licensed under CC BY-SA 4.0.
+
+bidir.bin
+  Character-level bidirectional masked language model weights (16 layers, 12
+  heads, width 768, ~102M parameters, 8,726-character vocabulary matching
+  sentence.bin, stored as Group-32 symmetric 4-bit integers with FP16 scales
+  and row-wise INT8 embeddings in PKBM0002 format, exported by
+  tools/lm-trainer/export_bidir.py). Initialized from
+  google-bert/bert-base-chinese
+  (https://huggingface.co/google-bert/bert-base-chinese, under the Apache
+  License 2.0), restricted to Project Key's 8,726-character vocabulary, adapted
+  on the publishable Taiwan Traditional Chinese corpus listed above (strictly
+  6-gram folded-decontaminated against all evaluation sets), expanded from 12
+  to 16 layers via frozen-base Llama-Pro depth expansion (4 zero-initialized
+  layers trained with masked language modeling on the same corpus), and refined
+  with Group-32 INT4 quantization-aware training (QAT), engine-aligned listwise
+  reranking distillation toward a 3-way Apache-2.0 teacher ensemble —
+  Breeze-7B-Base-v1_0 (MediaTek-Research/Breeze-7B-Base-v1_0,
+  https://huggingface.co/MediaTek-Research/Breeze-7B-Base-v1_0, by MediaTek
+  Research, Apache License 2.0), Taiwan-LLM-7B-v2.1-base
+  (yentinglin/Taiwan-LLM-7B-v2.1-base,
+  https://huggingface.co/yentinglin/Taiwan-LLM-7B-v2.1-base, Apache License
+  2.0), and Gemma 4 E4B (google/gemma-4-E4B,
+  https://huggingface.co/google/gemma-4-E4B, by Google DeepMind, Apache License
+  2.0) — and WiSE-FT weight averaging. Teachers only scored candidate
+  sentences: no text they wrote was trained on (other than the rewritten
+  Legislative Yuan Gazette passages already listed above), and no teacher model
+  is included.
   No source text is included. This file is licensed under CC BY-SA 4.0.
 
 data.txt
@@ -142,6 +192,10 @@ data.txt
     License, version 1.0 (https://data.gov.tw/license);
   - words people reported as missing
     (tools/bigram-trainer/reported-terms.tsv);
+  - academic and technical terminology (132 official domain glossaries) from
+    樂詞網 (NAER Academic Terms, https://terms.naer.edu.tw), 資料提供者：國家教育研究院
+    (National Academy for Educational Research), under the Open Government
+    Data License, version 1.0 (https://data.gov.tw/license);
   - road and district names from 全國路名資料 (national road names, year 115
     edition), 資料提供者：內政部戶政司 (https://data.gov.tw/dataset/35321), under
     the Open Government Data License, version 1.0
@@ -163,7 +217,8 @@ Project Key：詞庫與上下文模型
 它們時，程式改用 McBopomofo 的詞庫與排序。
 
 bigram.bin、chars.bin
-  由臺灣繁體中文混合語料（約 1.64 億字）訓練之詞與字元 n-gram 統計模型，來源
+  由臺灣繁體中文混合語料訓練之詞（bigram.bin，約 2.67 億字含政府新聞稿與多領域語料，
+  min_count=4）與字元（chars.bin，約 1.64 億字）n-gram 統計模型，來源
   包含：
   - 臺灣繁體中文網頁語料：agentlans/fineweb2-chinese
     （https://huggingface.co/datasets/agentlans/fineweb2-chinese，
@@ -173,7 +228,8 @@ bigram.bin、chars.bin
     檔案（https://huggingface.co/datasets/HuggingFaceFW/fineweb-2），採
     ODC-By 1.0 授權，該授權涵蓋資料集本身；網頁來自 Common Crawl，另受其
     使用條款約束（https://commoncrawl.org/terms-of-use），網頁內容的著作權
-    仍屬原作者。這兩個檔案只用其中約 1,490 萬字。
+    仍屬原作者。chars.bin 使用其中約 1,490 萬字；bigram.bin 與神經模型另依
+    配額納入清洗後 .tw 網頁段落。
   - 臺灣繁體中文問答語料：twinkle-ai/tw-reasoning-instruct-50k
     （https://huggingface.co/datasets/twinkle-ai/tw-reasoning-instruct-50k），
     採 MIT 授權；依其資料集說明，推理內容由語言模型生成。
@@ -203,30 +259,47 @@ bigram.bin、chars.bin
   兩個網頁來源皆已排除新聞與雜誌媒體網站的頁面、帶有新聞署名（如「記者…／」、
   「中央社」）的頁面，以及也出現在這類頁面上的文字行；採開放授權的維基新聞
   （見上）與政府新聞稿保留。
+  除上列共用基礎來源（chars.bin 約 1.64 億字）外，bigram.bin（約 2.67 億字，
+  對所有評測集執行折疊 6-gram 去污）亦納入下列 sentence.bin 所列之擴充多領域
+  來源（不含 Tatoeba 與 colloquial.py）：中文維基姊妹計畫（Wikibooks、
+  Wikivoyage、Wikinews，CC BY-SA 4.0／CC BY 2.5 與 4.0）、教育部辭典釋義與
+  例句、OpenSubtitles v2018 zh_tw、YODAS2 臺灣華語轉錄文字（espnet/yodas2，
+  https://huggingface.co/datasets/espnet/yodas2，CC BY 3.0）、g0v Slack
+  #rand0m、毛哥EM 授權教學語料，以及繁體中文開源技術文件（MDN Web Docs、
+  Python、Rust Book、Godot、VS Code、Chromium、AOSP、Laravel、React、Rails、
+  Elixir School、Astro、Hexo、Node.js、Roslyn、Gitea、tldr、MozTW、
+  McBopomofo，各依原專案開源或 CC 文件授權）。
   不含原文。這兩個檔案以 CC BY-SA 4.0 授權。
 
 sentence.bin
-  字元級 GPT-2 權重（8 層、寬度 512，約 2,970 萬參數，以 8 位元整數儲存），
-  以 tools/lm-trainer 訓練，訓練語料為上列來源加上以下來源。起始模型的訓練
-  語料約 7.8 億字（重複採樣的部分重複計算）；之後以知識蒸餾自該模型與本專案
-  另一個只以這些來源訓練的模型，最後以從這些語料抽出的 30,596 個打字例子
-  微調，目標為這兩個模型的評分加上 Gemma 4 E4B（google/gemma-4-E4B，
+  字元級 GPT-2 權重（12 層、8 頭、寬度 512，約 4,230 萬參數，以 Group-32 對稱
+  4 位元整數搭配 FP16 縮放係數及逐列 INT8 詞嵌入儲存為 PKSM0003 格式），以
+  tools/lm-trainer 訓練，訓練語料為上列來源加上以下
+  來源（皆對評測集完成折疊 6-gram 零重疊去污）。經由 120M 教師蒸餾後，再以引擎
+  對齊之候選清單蒸餾微調，結合 Gemma 4 E4B（google/gemma-4-E4B，
   https://huggingface.co/google/gemma-4-E4B，Google DeepMind，依其模型說明
-  採 Apache License 2.0，https://ai.google.dev/gemma/docs/gemma_4_license）
-  的評分。Gemma 只為候選句評分：沒有用它寫出的文字訓練，也不隨附。之後再以
-  上列政府新聞稿混合等量的其他語料繼續訓練，訓練時讓輸出貼近先前的模型，
-  再與先前的權重加權平均（新 70%、舊 30%）。最後以一句使用者回報打錯的句子
-  短暫重複訓練。後續再以上列語料中的專有名詞上下文混合原訓練語料微調，訓練時
-  讓輸出貼近先前模型，再與先前權重加權平均（新 30%、舊 70%）。
+  採 Apache License 2.0，https://ai.google.dev/gemma/docs/gemma_4_license）與
+  Breeze-7B-Instruct-v1_0（MediaTek-Research/Breeze-7B-Instruct-v1_0，
+  https://huggingface.co/MediaTek-Research/Breeze-7B-Instruct-v1_0，聯發創新
+  基地，Apache License 2.0）之評分，最後以跨領域（維基、學術、散文、法政）正交
+  平衡語料微調並以 WiSE-FT 加權平均。Gemma 與 Breeze 只為候選句評分（除上列已
+  記載之公報改寫文本外），不隨附模型本體。
   - 毛哥EM資訊密技（https://emtech.cc/）、elvismao.com
     （https://elvismao.com/zh-Hant/）與中文維基百科 Template:User_Edit_Mr.
     （https://zh.wikipedia.org/zh-tw/Template:User_Edit_Mr.）之文章與介紹文字，
     經作者毛哥EM（Elvis Dragon Mao，https://github.com/elvisdragonmao）授權
     用於模型訓練（維基百科頁面另採 CC BY-SA 4.0 授權）。
   - 中文維基百科（wikimedia/wikipedia 20231101.zh 六個分片中的第二、第三個，
-    https://huggingface.co/datasets/wikimedia/wikipedia），維基百科貢獻者，
-    採 CC BY-SA 4.0 授權（https://creativecommons.org/licenses/by-sa/4.0/），
+    https://huggingface.co/datasets/wikimedia/wikipedia）與中文維基姊妹計畫
+    （Wikibooks、Wikivoyage、Wikinews，https://dumps.wikimedia.org/），
+    維基媒體貢獻者，採 CC BY-SA 4.0 授權（Wikinews 採 CC BY 2.5／CC BY 4.0），
     經 OpenCC 轉為臺灣正體。
+  - YODAS2 臺灣華語語音轉錄文字（espnet/yodas2，
+    https://huggingface.co/datasets/espnet/yodas2），採 CC BY 3.0 授權。
+  - 開源軟體與開發者繁體中文技術文件（MDN Web Docs、Python、Rust Book、
+    Godot、VS Code、Chromium、AOSP、Laravel、React、Rails、Elixir School、
+    Astro、Hexo、Node.js、Roslyn、Gitea、tldr、MozTW、McBopomofo），各依
+    其原專案開源或創用 CC 文件授權，僅用於統計與權重訓練，不含原文。
   - 《重編國語辭典修訂本》（dict_revised_2015_20260929）與《國語辭典簡編本》
     （dict_concised_2014_20260929）的釋義與例句，中華民國教育部，
     https://language.moe.gov.tw/001/Upload/Files/site_content/M0001/respub/dict_reviseddict_download.html
@@ -247,6 +320,26 @@ sentence.bin
     （https://g0v-slack-archive.g0v.ronny.tw/index/channel/CGU1SLHNH），該頻道
     以 CC0 1.0 釋出；標註不釋出的訊息不採用。
   - 本專案 tools/lm-trainer/colloquial.py 寫出的句子。
+  不含原文。這個檔案以 CC BY-SA 4.0 授權。
+
+bidir.bin
+  字元級雙向遮罩語言模型權重（16 層、12 頭、寬度 768，約 1.02 億參數，與
+  sentence.bin 共用 8,726 字詞表，以 Group-32 對稱 4 位元整數搭配 FP16 縮放係數
+  及逐列 INT8 詞嵌入儲存為 PKBM0002 格式，由 tools/lm-trainer/export_bidir.py 匯
+  出）。起始權重來自 google-bert/bert-base-chinese
+  （https://huggingface.co/google-bert/bert-base-chinese，Apache License 2.0），
+  裁切至 Project Key 8,726 字詞表後，以上列可公開散布之臺灣繁體中文語料（與所有
+  評測集折疊 6-gram 零重疊）進行語域適應，再以凍結基底之 Llama-Pro 深度擴展自
+  12 層擴增至 16 層（新增 4 層零初始化區塊進行遮罩語言模型續訓），並以 Group-32
+  INT4 量化感知訓練（QAT）、引擎對齊候選清單蒸餾與 WiSE-FT 加權平均微調；候選評
+  分結合三組 Apache License 2.0 教師模型：Breeze-7B-Base-v1_0
+  （MediaTek-Research/Breeze-7B-Base-v1_0，
+  https://huggingface.co/MediaTek-Research/Breeze-7B-Base-v1_0，聯發創新基地）、
+  Taiwan-LLM-7B-v2.1-base（yentinglin/Taiwan-LLM-7B-v2.1-base，
+  https://huggingface.co/yentinglin/Taiwan-LLM-7B-v2.1-base）與 Gemma 4 E4B
+  （google/gemma-4-E4B，https://huggingface.co/google/gemma-4-E4B，Google
+  DeepMind）。教師模型僅用於候選句評分（除上列已記載之公報改寫文本外），不隨附
+  模型本體。
   不含原文。這個檔案以 CC BY-SA 4.0 授權。
 
 data.txt
@@ -270,6 +363,9 @@ data.txt
     資料提供者：金融監督管理委員會證券期貨局，政府資料開放授權條款第 1 版
     （https://data.gov.tw/license）；
   - 使用者回報缺少的詞（tools/bigram-trainer/reported-terms.tsv）；
+  - 國家教育研究院《樂詞網》學術名詞（132 份官方領域名詞表，
+    https://terms.naer.edu.tw），資料提供者：國家教育研究院，政府資料開放授權條款
+    第 1 版（https://data.gov.tw/license）；
   - 全國路名資料（115 年版）的路名與鄉鎮市區名，資料提供者：內政部戶政司
     （https://data.gov.tw/dataset/35321），政府資料開放授權條款第 1 版
     （https://data.gov.tw/license）。

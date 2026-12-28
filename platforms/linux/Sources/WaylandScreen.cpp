@@ -328,7 +328,7 @@ class WaylandWindow final : public Window {
   wp_alpha_modifier_surface_v1* alpha_ = nullptr;
   wp_fractional_scale_v1* fractionalScale_ = nullptr;  // with viewport_, where the compositor has both
   wp_viewport* viewport_ = nullptr;
-  std::array<int, 5> blurRegion_{};  // enabled, x, y, width, height
+  std::array<int, 6> blurRegion_{};  // enabled, x, y, width, height, radius
   std::array<int, 4> inputRegion_{};  // what the surface takes clicks in: x, y, width, height
   std::array<Buffer, 2> buffers_;
   Buffer* painting_ = nullptr;
@@ -790,7 +790,10 @@ cairo_t* WaylandWindow::beginPaint() {
     }
     return nullptr;
   }
-  auto [width, height] = surfaceExtent();
+  // KWin's input panel (v1) never tells the side it chose, and room kept for the far side would
+  // show as a gap to the text when it goes above: the gap to the caret (frame.y), mirrored, instead.
+  auto [width, height] = surfaceExtent(!panelSurface_);
+  if (panelSurface_) height += frame.y;
   surfaceWidth_ = width;
   if (height > 0 && height != surfaceHeight_) {
     recentHeights_[recentHeightNext_++ % recentHeights_.size()] = height;
@@ -856,7 +859,8 @@ void WaylandWindow::setInputRegion(int x, int y) {
 // corners, so no blur shows outside them; as X11Window::setBlur gives KWin.
 void WaylandWindow::setBlurRegion(int x, int y) {
   if (!globals_->effects) return;
-  std::array<int, 5> wanted{blurred && globals_->blur, x, y, frame.width, frame.height};
+  int radius = std::min({static_cast<int>(std::lround(cornerRadius)), frame.width / 2, frame.height / 2});
+  std::array<int, 6> wanted{blurred && globals_->blur, x, y, frame.width, frame.height, radius};
   if (wanted == blurRegion_) return;
   blurRegion_ = wanted;
   if (!effect_) effect_ = ext_background_effect_manager_v1_get_background_effect(globals_->effects, surface_);
@@ -865,7 +869,6 @@ void WaylandWindow::setBlurRegion(int x, int y) {
     return;
   }
   wl_region* region = wl_compositor_create_region(globals_->compositor);
-  int radius = std::min({static_cast<int>(kWindowRadius), frame.width / 2, frame.height / 2});
   for (int row = 0; row < radius; row++) {
     double dy = radius - row - 0.5;
     int inset = static_cast<int>(std::lround(radius - std::sqrt(radius * radius - dy * dy)));

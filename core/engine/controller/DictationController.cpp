@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "common/PanelMetrics.h"
+#include "common/Utf8.h"
 
 namespace ProjectKey {
 
@@ -53,11 +55,37 @@ void DictationController::transcribe() {
 void DictationController::cancel() {
   state_ = {};
   client_.dictate(DictationStep::kCancel);
+  endPreview();
   client_.showDictation({});
 }
 
-void DictationController::interrupt() {
+void DictationController::preview(const std::string& text) {
+  std::string cleaned = CleanDictation(text);
+  if (cleaned.empty() || cleaned == previewed_) return;
+  // Marked text would replace it, and cancelling does not bring it back.
+  if (previewed_.empty() && client_.hasSelection()) return;
+  client_.setComposition(Composition{cleaned, Utf16Length(cleaned)});
+  previewed_ = std::move(cleaned);
+}
+
+bool DictationController::endPreview() {
+  if (previewed_.empty()) return false;
+  previewed_.clear();
+  client_.setComposition(Composition{});
+  return true;
+}
+
+void DictationController::breakHold() {
   if (state_.phase == DictationState::kHolding) cancel();
+}
+
+void DictationController::interrupt() {
+  breakHold();
+  endPreview();
+}
+
+void DictationController::stop() {
+  if (state_.phase != DictationState::kIdle || !previewed_.empty()) cancel();
 }
 
 bool DictationController::escape(TimePoint now) {
@@ -116,12 +144,24 @@ void DictationController::show(TimePoint now) {
   client_.showDictation(view);
 }
 
+void DictationController::failed() {
+  if (state_.phase != DictationState::kTranscribing) return;  // cancelled (Esc) while it was transcribing
+  state_ = {};
+  endPreview();
+  client_.showDictation({});
+  client_.showIndicator("語音模型載入失敗");
+}
+
 std::string DictationController::finish(const std::string& text) {
   if (state_.phase != DictationState::kTranscribing) return "";  // cancelled (Esc) while it was transcribing
   state_ = {};
   client_.showDictation({});
   std::string cleaned = CleanDictation(text);
-  if (cleaned.empty()) client_.showIndicator("未辨識到語音");
+  if (cleaned.empty()) {
+    endPreview();
+    client_.showIndicator("未辨識到語音");
+  }
+  previewed_.clear();  // the text to be typed replaces it
   return cleaned;
 }
 

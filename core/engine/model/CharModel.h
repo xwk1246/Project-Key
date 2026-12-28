@@ -57,8 +57,20 @@ class CharModel {
   // Asks the system to read the whole file in, so lookups do not each wait on storage the first
   // time. Takes a moment; call it off the main thread.
   void readAhead() const;
+  // Sparse continuation term returned by continuations(). A codePoint may appear up to twice
+  // (once from bigrams and once from trigrams); their deltas add.
+  struct Continuation {
+    uint32_t codePoint = 0;
+    double delta = 0.0;
+  };
   // P(next | first, second).
   double probability(uint32_t first, uint32_t second, uint32_t next) const;
+  // Unigram probability P(next), matching probability()'s base term.
+  double unigramProbability(uint32_t next) const { return probability(next); }
+  // Exact decomposition of probability(first, second, next) for all characters at once:
+  //   probability(first, second, c) == unigramScale * unigramProbability(c) + sum(delta for matching c).
+  // Clears `deltas` and fills it with only the non-zero bigram/trigram continuation terms.
+  double continuations(uint32_t first, uint32_t second, std::vector<Continuation>& deltas) const;
   static std::vector<uint32_t> CodePoints(const std::string& utf8) {
     std::vector<uint32_t> result;
     for (size_t i = 0; i < utf8.size();) result.push_back(NextCodePoint(utf8, i));

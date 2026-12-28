@@ -1386,6 +1386,7 @@ agenda
 agendas
 agenesis
 agent
+agentic
 agents
 ageratum
 ages
@@ -1980,6 +1981,7 @@ allowance
 allowances
 allowed
 allowing
+allowlist
 allows
 alloy
 alloyed
@@ -2973,6 +2975,7 @@ antiabortion
 antiabortionist
 antiabortionists
 antiaircraft
+antialiasing
 antibacterial
 antibacterials
 antibiotic
@@ -4408,6 +4411,7 @@ asymmetry
 asymptomatic
 asymptotic
 asymptotically
+async
 asynchronous
 asynchronously
 at
@@ -4443,6 +4447,7 @@ athens
 atherosclerosis
 atherosclerotic
 athirst
+athleisure
 athlete
 athletes
 athletic
@@ -4811,6 +4816,8 @@ autobiographies
 autobiography
 autoclave
 autoclaves
+autocomplete
+autocorrect
 autocracies
 autocracy
 autocrat
@@ -4820,6 +4827,7 @@ autocrats
 autocross
 autodidact
 autodidacts
+autofill
 autograph
 autographed
 autographing
@@ -4859,6 +4867,8 @@ autopsies
 autopsy
 autopsying
 autos
+autosave
+autoscaling
 autosuggestion
 autoworker
 autoworkers
@@ -5175,6 +5185,7 @@ backdoor
 backdrop
 backdrops
 backed
+backend
 backer
 backers
 backfield
@@ -5202,6 +5213,8 @@ backings
 backlash
 backlashes
 backless
+backlink
+backlinks
 backlog
 backlogged
 backlogging
@@ -6826,6 +6839,7 @@ benson
 bent
 bentham
 bentley
+bento
 benton
 bentonite
 bents
@@ -7142,6 +7156,7 @@ biasing
 biathlon
 biathlons
 bib
+bibimbap
 bible
 bibles
 biblical
@@ -8232,6 +8247,7 @@ boatswains
 boatyard
 boatyards
 bob
+boba
 bobbed
 bobbi
 bobbie
@@ -8790,6 +8806,7 @@ bouillabaisses
 bouillon
 bouillons
 boulder
+bouldering
 boulders
 boules
 boulevard
@@ -9182,6 +9199,7 @@ breaking
 breakneck
 breakout
 breakouts
+breakpoint
 breakpoints
 breaks
 breakspear
@@ -9890,6 +9908,7 @@ bulges
 bulgier
 bulgiest
 bulging
+bulgogi
 bulgy
 bulimarexia
 bulimia
@@ -10021,6 +10040,7 @@ bundesbank
 bundestag
 bundle
 bundled
+bundler
 bundles
 bundling
 bung
@@ -11518,6 +11538,7 @@ carryalls
 carrycot
 carrycots
 carrying
+carryon
 carryout
 carryover
 carryovers
@@ -12704,6 +12725,7 @@ check
 checkbook
 checkbooks
 checkbox
+checkboxes
 checked
 checker
 checkerboard
@@ -12728,6 +12750,7 @@ checkroom
 checkrooms
 checks
 checksum
+checksums
 checkup
 checkups
 cheddar
@@ -13472,6 +13495,7 @@ cipher
 ciphered
 ciphering
 ciphers
+ciphertext
 cipro
 cir
 circa
@@ -14410,6 +14434,8 @@ coddled
 coddles
 coddling
 code
+codebase
+codebases
 coded
 codeine
 codependency
@@ -16621,6 +16647,7 @@ cookwares
 cool
 coolant
 coolants
+cooldown
 cooled
 cooler
 coolers
@@ -17067,6 +17094,7 @@ cosmos
 cosmosdb
 cosmoses
 cosplay
+cosplayer
 cosponsor
 cosponsored
 cosponsoring
@@ -17450,6 +17478,7 @@ cowman
 cowmen
 coworker
 coworkers
+coworking
 cowpat
 cowpats
 cowper
@@ -17500,6 +17529,7 @@ cpd
 cpi
 cpl
 cpo
+cpop
 cpr
 cps
 cpu
@@ -18039,6 +18069,7 @@ crossbar
 crossbars
 crossbeam
 crossbeams
+crossbody
 crossbones
 crossbow
 crossbowman
@@ -18052,6 +18083,7 @@ crosscheck
 crosschecked
 crosschecking
 crosschecks
+crosscompile
 crosscurrent
 crosscurrents
 crosscut
@@ -18063,6 +18095,7 @@ crosses
 crossest
 crossfire
 crossfires
+crossfit
 crosshatch
 crosshatched
 crosshatches
@@ -18257,12 +18290,14 @@ crypt
 cryptanalysis
 cryptic
 cryptically
+crypto
 cryptocurrencies
 cryptocurrency
 cryptogram
 cryptograms
 cryptographer
 cryptographers
+cryptographic
 cryptography
 cryptozoic
 crypts
@@ -18673,6 +18708,7 @@ cybernetic
 cybernetics
 cyberpunk
 cyberpunks
+cybersecurity
 cybersex
 cyberspace
 cyberspaces
@@ -18797,6 +18833,7 @@ dads
 daedalus
 daemon
 daemonic
+daemonize
 daemons
 daffier
 daffiest
@@ -19030,6 +19067,7 @@ darkest
 darkie
 darkies
 darkly
+darkmode
 darkness
 darkroom
 darkrooms
@@ -19352,6 +19390,8 @@ debouched
 debouches
 debouching
 debouillet
+debounce
+debounced
 debra
 debridement
 debrief
@@ -19561,6 +19601,7 @@ declines
 declining
 declivities
 declivity
+declutter
 decode
 decoded
 decoder
@@ -20449,6 +20490,7 @@ denunciations
 denver
 deny
 denying
+denylist
 deodorant
 deodorants
 deodorization
@@ -21113,6 +21155,8 @@ devouter
 devoutest
 devoutly
 devoutness
+devtool
+devtools
 dew
 dewar
 dewayne
@@ -23193,6 +23237,7 @@ doted
 doter
 doters
 dotes
+dotfiles
 doth
 dothan
 doting
@@ -23355,6 +23400,7 @@ downtrends
 downtrodden
 downturn
 downturns
+downvote
 downward
 downwards
 downwind
@@ -23670,6 +23716,8 @@ droops
 droopy
 drop
 dropbox
+dropdown
+dropdowns
 dropkick
 dropkicks
 droplet
@@ -24456,6 +24504,7 @@ edp
 eds
 edsel
 edt
+edtech
 eduardo
 educ
 educability
@@ -26387,6 +26436,7 @@ espionage
 esplanade
 esplanades
 espn
+esports
 espousal
 espouse
 espoused
@@ -27750,6 +27800,7 @@ failed
 failing
 failings
 faille
+failover
 fails
 failure
 failures
@@ -27917,6 +27968,7 @@ fanfares
 fang
 fanged
 fangs
+fanless
 fanlight
 fanlights
 fanned
@@ -28818,6 +28870,8 @@ finessed
 finesses
 finessing
 finest
+finetune
+finetuning
 finger
 fingerboard
 fingerboards
@@ -28870,6 +28924,7 @@ finnish
 finns
 finny
 fins
+fintech
 fiona
 fir
 fire
@@ -30199,6 +30254,7 @@ formations
 formative
 formats
 formatted
+formatter
 formatting
 formed
 former
@@ -30580,6 +30636,7 @@ freebooter
 freebooters
 freeborn
 freed
+freediving
 freedman
 freedmen
 freedom
@@ -30609,6 +30666,7 @@ freemasonries
 freemasonry
 freemasons
 freemen
+freemium
 freephone
 freer
 frees
@@ -30862,6 +30920,7 @@ frontbenchers
 frontbenches
 fronted
 frontenac
+frontend
 frontier
 frontiers
 frontiersman
@@ -31024,6 +31083,7 @@ fullest
 fulling
 fullness
 fulls
+fullstack
 fully
 fulminate
 fulminated
@@ -31293,6 +31353,7 @@ gabriel
 gabriela
 gabrielle
 gabs
+gacha
 gacrux
 gad
 gadabout
@@ -31644,6 +31705,7 @@ gascony
 gaseous
 gases
 gash
+gashapon
 gashed
 gashes
 gashing
@@ -31652,6 +31714,7 @@ gasholders
 gasket
 gaskets
 gaslight
+gaslighting
 gaslights
 gasman
 gasmen
@@ -34207,6 +34270,7 @@ gynecological
 gynecologist
 gynecologists
 gynecology
+gyoza
 gyp
 gypped
 gypper
@@ -34727,6 +34791,7 @@ happiness
 happy
 hapsburg
 haptic
+haptics
 harangue
 harangued
 harangues
@@ -35327,6 +35392,7 @@ heaths
 heating
 heatproof
 heats
+heatsink
 heatstroke
 heatwave
 heatwaves
@@ -36115,6 +36181,7 @@ histrionically
 histrionics
 hit
 hitachi
+hitbox
 hitch
 hitchcock
 hitched
@@ -36377,6 +36444,7 @@ homecoming
 homecomings
 homed
 homegrown
+homelab
 homeland
 homelands
 homeless
@@ -36795,6 +36863,8 @@ hostility
 hosting
 hostler
 hostlers
+hostname
+hostnames
 hosts
 hot
 hotbed
@@ -39234,6 +39304,8 @@ inflow
 inflows
 influence
 influenced
+influencer
+influencers
 influences
 influencing
 influential
@@ -39721,6 +39793,7 @@ inst
 instabilities
 instability
 instagram
+instagrammer
 install
 installable
 installation
@@ -40923,6 +40996,7 @@ ivy
 ix
 iyar
 izaak
+izakaya
 izanagi
 izanami
 izhevsk
@@ -41311,6 +41385,7 @@ jesuit
 jesuits
 jesus
 jet
+jetlag
 jetliner
 jetliners
 jetport
@@ -41615,6 +41690,7 @@ jouncy
 journal
 journalctl
 journalese
+journaling
 journalism
 journalist
 journalistic
@@ -41676,6 +41752,7 @@ joysticks
 jp
 jpeg
 jpn
+jpop
 jq
 jr
 juan
@@ -41936,6 +42013,7 @@ kampala
 kampuchea
 kan
 kana
+kanban
 kanchenjunga
 kandahar
 kandinsky
@@ -41956,6 +42034,7 @@ kant
 kantian
 kaohsiung
 kaolin
+kaomoji
 kapok
 kaposi
 kappa
@@ -42164,8 +42243,10 @@ kevlar
 kevorkian
 kewpie
 key
+keybind
 keybinding
 keybindings
+keybinds
 keyboard
 keyboarded
 keyboarder
@@ -42188,6 +42269,7 @@ keynotes
 keynoting
 keypad
 keypads
+keypair
 keypunch
 keypunched
 keypuncher
@@ -42345,6 +42427,7 @@ kilts
 kim
 kimberley
 kimberly
+kimchi
 kimono
 kimonos
 kin
@@ -42717,6 +42800,7 @@ kowtowing
 kowtows
 kp
 kph
+kpop
 kr
 kraal
 kraals
@@ -44482,6 +44566,8 @@ lint
 linted
 lintel
 lintels
+linter
+linters
 lintier
 lintiest
 linting
@@ -44697,6 +44783,8 @@ liverymen
 lives
 livest
 livestock
+livestream
+livestreams
 liveware
 livia
 livid
@@ -44793,6 +44881,7 @@ lobsters
 local
 locale
 locales
+localhost
 localities
 locality
 localization
@@ -44823,6 +44912,7 @@ locker
 lockers
 locket
 lockets
+lockfile
 lockheed
 locking
 lockjaw
@@ -45066,6 +45156,7 @@ looses
 loosest
 loosing
 loot
+lootbox
 looted
 looter
 looters
@@ -45659,6 +45750,7 @@ macbeth
 macbride
 maccabees
 maccabeus
+macchiato
 macdonald
 mace
 maced
@@ -46293,6 +46385,7 @@ manholes
 manhood
 manhunt
 manhunts
+manhwa
 mani
 mania
 maniac
@@ -46884,6 +46977,7 @@ mat
 matador
 matadors
 match
+matcha
 matchbook
 matchbooks
 matchbox
@@ -47504,6 +47598,8 @@ memling
 memo
 memoir
 memoirs
+memoize
+memoized
 memorabilia
 memorability
 memorable
@@ -47853,6 +47949,7 @@ metatarsi
 metatarsus
 metatheses
 metathesis
+metaverse
 mete
 meted
 metempsychoses
@@ -47920,6 +48017,7 @@ metricizes
 metricizing
 metrics
 metro
+metroidvania
 metronome
 metronomes
 metropolis
@@ -47971,6 +48069,7 @@ mica
 micah
 micawber
 mice
+micellar
 mich
 michael
 michaelmas
@@ -48069,8 +48168,10 @@ microscopy
 microsecond
 microseconds
 microservice
+microservices
 microsoft
 microsurgery
+microtransaction
 microwavable
 microwave
 microwaveable
@@ -48094,6 +48195,7 @@ middlemost
 middles
 middleton
 middletown
+middleware
 middleweight
 middleweights
 middling
@@ -49449,6 +49551,7 @@ monopolizing
 monopoly
 monorail
 monorails
+monorepo
 monosyllabic
 monosyllable
 monosyllables
@@ -50087,6 +50190,7 @@ muhammadans
 muir
 mujaheddin
 mujib
+mukbang
 mukluk
 mukluks
 mulatto
@@ -50157,6 +50261,7 @@ multilingualism
 multimedia
 multimillionaire
 multimillionaires
+multimodal
 multinational
 multinationals
 multipart
@@ -50639,6 +50744,7 @@ nameplates
 names
 namesake
 namesakes
+nameserver
 namibia
 namibian
 namibians
@@ -51144,6 +51250,7 @@ nerds
 nerdy
 nereid
 nerf
+nerfed
 nero
 neruda
 nerve
@@ -51367,6 +51474,7 @@ nh
 nhl
 ni
 niacin
+niacinamide
 niagara
 niamey
 nib
@@ -52686,6 +52794,7 @@ obsequious
 obsequiously
 obsequiousness
 obsequy
+observability
 observable
 observably
 observance
@@ -52929,6 +53038,7 @@ off
 offal
 offbeat
 offbeats
+offboarding
 offed
 offenbach
 offend
@@ -53082,6 +53192,7 @@ oking
 okla
 oklahoma
 oklahoman
+okonomiyaki
 okra
 okras
 oks
@@ -53151,6 +53262,7 @@ olympus
 om
 omaha
 omahas
+omakase
 oman
 omani
 omanis
@@ -53177,6 +53289,7 @@ omit
 omits
 omitted
 omitting
+omiyage
 omnibus
 omnibuses
 omnipotence
@@ -53217,6 +53330,7 @@ ones
 oneself
 onetime
 ongoing
+onigiri
 onion
 onions
 onionskin
@@ -53744,6 +53858,7 @@ ostwald
 osvaldo
 oswald
 ot
+otaku
 otb
 otc
 othello
@@ -54809,6 +54924,7 @@ padded
 paddies
 padding
 paddle
+paddleboard
 paddled
 paddler
 paddlers
@@ -56599,6 +56715,7 @@ perl
 perls
 perm
 permafrost
+permalink
 permalloy
 permanence
 permanency
@@ -57101,6 +57218,7 @@ phlegmatic
 phlegmatically
 phloem
 phlox
+pho
 phobia
 phobias
 phobic
@@ -57771,6 +57889,7 @@ pivoting
 pivots
 pix
 pixel
+pixelated
 pixels
 pixie
 pixies
@@ -57859,6 +57978,7 @@ plainsmen
 plainsong
 plainspoken
 plaint
+plaintext
 plaintiff
 plaintiffs
 plaintive
@@ -58035,6 +58155,7 @@ playstation
 playtex
 plaything
 playthings
+playthrough
 playtime
 playwright
 playwrights
@@ -58540,6 +58661,7 @@ polyclinics
 polyester
 polyesters
 polyethylene
+polyfill
 polygamist
 polygamists
 polygamous
@@ -60113,6 +60235,7 @@ probed
 probes
 probing
 probings
+probiotics
 probity
 problem
 problematic
@@ -61604,6 +61727,7 @@ quantities
 quantity
 quantization
 quantize
+quantized
 quantum
 quaoar
 quarantine
@@ -64816,6 +64940,8 @@ repossesses
 repossessing
 repossession
 repossessions
+repost
+reposted
 reprehend
 reprehended
 reprehending
@@ -65196,6 +65322,7 @@ resowing
 resown
 resows
 resp
+respawn
 respect
 respectability
 respectable
@@ -65387,6 +65514,7 @@ resuscitating
 resuscitation
 resuscitator
 resuscitators
+resync
 retail
 retailed
 retailer
@@ -65457,6 +65585,7 @@ retina
 retinal
 retinas
 retinoblastoma
+retinol
 retinue
 retinues
 retire
@@ -66427,6 +66556,8 @@ rogering
 rogers
 roget
 rogue
+roguelike
+roguelite
 roguery
 rogues
 roguish
@@ -67024,6 +67155,8 @@ runaround
 runarounds
 runaway
 runaways
+runbook
+runbooks
 rundown
 rundowns
 rune
@@ -67594,6 +67727,7 @@ sandblasters
 sandblasting
 sandblasts
 sandbox
+sandboxed
 sandboxes
 sandburg
 sandcastle
@@ -67752,6 +67886,7 @@ sashayed
 sashaying
 sashays
 sashes
+sashimi
 sask
 saskatchewan
 saskatoon
@@ -68559,6 +68694,7 @@ screechy
 screed
 screeds
 screen
+screencast
 screened
 screening
 screenings
@@ -69172,6 +69308,8 @@ selenography
 seleucid
 seleucus
 self
+selfhost
+selfhosted
 selfie
 selfies
 selfish
@@ -69558,6 +69696,7 @@ serve
 served
 server
 serveries
+serverless
 servers
 servery
 serves
@@ -69731,6 +69870,7 @@ shadiness
 shading
 shadings
 shadow
+shadowban
 shadowbox
 shadowboxed
 shadowboxes
@@ -69857,6 +69997,7 @@ shapes
 shaping
 shapiro
 shard
+sharding
 shards
 share
 shareable
@@ -71995,6 +72136,7 @@ smutty
 smyrna
 sn
 snack
+snackbar
 snacked
 snacking
 snacks
@@ -72326,6 +72468,7 @@ soaring
 soars
 soave
 sob
+soba
 sobbed
 sobbing
 sobbingly
@@ -72606,6 +72749,7 @@ somewhat
 somewhats
 somewhere
 somme
+sommelier
 somnambulism
 somnambulist
 somnambulists
@@ -72782,6 +72926,7 @@ soullessness
 soulmate
 soulmates
 souls
+soulslike
 sound
 soundalike
 soundalikes
@@ -73183,6 +73328,8 @@ speediness
 speeding
 speedometer
 speedometers
+speedrun
+speedrunner
 speeds
 speedster
 speedsters
@@ -74311,13 +74458,17 @@ staved
 staves
 staving
 stay
+staycation
 stayed
 stayer
 stayers
 staying
 stays
 std
+stderr
+stdin
 stdio
+stdout
 ste
 stead
 steadfast
@@ -75047,6 +75198,7 @@ streetlights
 streets
 streetwalker
 streetwalkers
+streetwear
 streetwise
 streisand
 strength
@@ -75394,6 +75546,8 @@ suaver
 suavest
 suavity
 sub
+subagent
+subagents
 subaltern
 subalterns
 subaqua
@@ -75411,6 +75565,8 @@ subbranches
 subcategories
 subcategory
 subclass
+subcommand
+subcommands
 subcommittee
 subcommittees
 subcompact
@@ -76869,6 +77025,8 @@ symbolizes
 symbolizing
 symbology
 symbols
+symlink
+symlinks
 symmetric
 symmetrical
 symmetrically
@@ -77200,6 +77358,7 @@ takes
 taking
 takings
 taklamakan
+takoyaki
 talbot
 talc
 talcum
@@ -78728,6 +78887,7 @@ thriftier
 thriftiest
 thriftily
 thriftiness
+thrifting
 thriftless
 thrifts
 thrifty
@@ -78993,6 +79153,7 @@ tigress
 tigresses
 tigris
 tijuana
+tiktoker
 til
 tilapia
 tilde
@@ -79391,6 +79552,8 @@ toked
 tokei
 token
 tokenism
+tokenizer
+tokenizers
 tokens
 tokes
 toking
@@ -79499,6 +79662,7 @@ tonier
 toniest
 tonight
 toning
+tonkatsu
 tonnage
 tonnages
 tonne
@@ -79524,12 +79688,16 @@ toolbar
 toolbars
 toolbox
 toolboxes
+toolchain
+toolchains
 tooled
 tooling
 toolkit
 toolmaker
 toolmakers
 tools
+tooltip
+tooltips
 toot
 tooted
 tooter
@@ -79753,6 +79921,7 @@ touchingly
 touchings
 touchline
 touchlines
+touchpad
 touchpaper
 touchpapers
 touchscreen
@@ -79903,6 +80072,7 @@ tracker
 trackers
 tracking
 trackless
+trackpad
 tracks
 tracksuit
 tracksuits
@@ -80226,6 +80396,7 @@ transparent
 transparently
 transphobia
 transphobic
+transpiler
 transpiration
 transpire
 transpired
@@ -80934,6 +81105,7 @@ tsunami
 tsunamis
 tswana
 tsx
+tteokbokki
 ttys
 tu
 tuamotu
@@ -81479,6 +81651,7 @@ ucla
 udall
 udder
 udders
+udon
 ufa
 ufo
 ufologist
@@ -81544,6 +81717,7 @@ ultrasound
 ultrasounds
 ultrasuede
 ultraviolet
+ultrawide
 ululate
 ululated
 ululates
@@ -82195,6 +82369,7 @@ undervalue
 undervalued
 undervalues
 undervaluing
+undervolt
 underwater
 underway
 underwear
@@ -82415,6 +82590,7 @@ unfold
 unfolded
 unfolding
 unfolds
+unfollow
 unforced
 unforeseeable
 unforeseen
@@ -82556,6 +82732,7 @@ unhurriedly
 unhurt
 unhygienic
 uni
+unibody
 unicameral
 unicef
 unicellular
@@ -83256,6 +83433,7 @@ unswerving
 unsymmetrical
 unsympathetic
 unsympathetically
+unsync
 unsystematic
 untactful
 untainted
@@ -83431,6 +83609,7 @@ upchucking
 upchucks
 upcoming
 upcountry
+upcycle
 update
 updated
 updater
@@ -83522,6 +83701,7 @@ uprooting
 uproots
 ups
 upscale
+upsell
 upset
 upsets
 upsetting
@@ -83568,6 +83748,7 @@ upturn
 upturned
 upturning
 upturns
+upvote
 upward
 upwardly
 upwards
@@ -84569,6 +84750,7 @@ viewing
 viewings
 viewpoint
 viewpoints
+viewport
 views
 vigesimal
 vigil
@@ -84889,6 +85071,8 @@ vlaminck
 vlasic
 vlf
 vlog
+vlogger
+vlogging
 voa
 vocab
 vocable
@@ -85184,6 +85368,7 @@ wagons
 wags
 wagtail
 wagtails
+wagyu
 wahhabi
 waif
 waifs
@@ -85848,6 +86033,7 @@ websites
 websocat
 webster
 websters
+webtoon
 wed
 wedded
 weddell
@@ -87170,6 +87356,7 @@ workaholic
 workaholics
 workaround
 workarounds
+workation
 workbasket
 workbaskets
 workbench
@@ -87224,6 +87411,8 @@ worktable
 worktables
 worktop
 worktops
+worktree
+worktrees
 workup
 workups
 workweek
@@ -87590,6 +87779,7 @@ yahtzee
 yahweh
 yak
 yakima
+yakitori
 yakked
 yakking
 yaks
@@ -88114,6 +88304,7 @@ zukor
 zulu
 zululand
 zulus
+zumba
 zuni
 zurich
 zwieback

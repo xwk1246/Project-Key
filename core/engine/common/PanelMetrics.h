@@ -35,6 +35,13 @@ constexpr float ProofRowHeight(bool hasSpelling) {
   return kSingleRowHeight + (hasSpelling ? kProofLine : 0);
 }
 
+// Setting::kInputWindowScale: independent scale percent for the separate input window (80% to 200%).
+inline constexpr int kMinInputWindowScale = 80, kDefaultInputWindowScale = 100, kMaxInputWindowScale = 200;
+inline float InputWindowScale(int percent) {
+  if (percent <= 0) return 1.f;
+  return static_cast<float>(std::clamp(percent, kMinInputWindowScale, kMaxInputWindowScale)) / 100.f;
+}
+
 constexpr float kPageLeft = 6;  // after the grid's last column
 // A chevron at the first row's end: down while folded with more rows (instead of the page
 // label), up after the page label while unfolded. 10 x 5, 1.5px strokes, 8px after the label,
@@ -276,10 +283,21 @@ inline std::string ReservedPageLabel(std::string_view pageLabel) {
   return widest + "/" + widest;
 }
 
-// What a click on the candidate rows lands on.
+// What a click on the candidate rows (or keyboard symbol table) lands on.
+// Values only append (Windows Protocol::kClickMessage encodes Kind in the low byte).
 struct PanelHit {
-  enum Kind { kNone, kCandidate, kChevron } kind = kNone;
-  int row = 0, index = 0;  // kCandidate: in PanelContent::rows
+  enum Kind {
+    kNone = 0,
+    kCandidate = 1,
+    kChevron = 2,
+    kSymbolTab = 3,
+    kSymbolKey = 4,
+    kSymbolPin = 5,
+    kSymbolClose = 6,
+    kSymbolActionTab = 7,
+    kSymbolActionEnter = 8,
+  } kind = kNone;
+  int row = 0, index = 0;  // kCandidate: in PanelContent::rows; kSymbolTab/kSymbolKey: tab/slot index
 };
 
 // rows: where each shown candidate sits. x is from the window's left, y from the top of the rows.

@@ -16,6 +16,8 @@ int Settings::DefaultValue(Setting setting) {
       return 3;  // 自動, as macOS registers it
 #endif
     case Setting::kCapsLockToggle:
+    case Setting::kFullWidthToggle:
+    case Setting::kShowWidthFill:
     case Setting::kAbbreviated:
     case Setting::kBoBan:
     case Setting::kOmitTones:
@@ -24,7 +26,7 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kGridColumns:
     case Setting::kRowWidth:
     case Setting::kKeyboardLayout:
-    case Setting::kAssociatedPhrases:
+    case Setting::kKeypadPicks:
     case Setting::kDictation:
     case Setting::kSimplified:
     case Setting::kSimplifiedToggle:
@@ -38,6 +40,7 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kJapaneseTraditional:
     case Setting::kJapanese:
     case Setting::kSpeechModel:
+    case Setting::kSpeechChinese:  // 台灣黑熊
     case Setting::kSpaceAction:
     case Setting::kReturnAction:
     case Setting::kEmojiList:
@@ -52,7 +55,14 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kSelectionKeys:
     case Setting::kShiftSide:
     case Setting::kHalfWidthPunctuation:
+    case Setting::kBackslashKey:
+    case Setting::kSymbolKeyboard:
     case Setting::kCjkSpacing:
+    case Setting::kZhuyinReconversion:
+    case Setting::kGameMode:
+    case Setting::kOcr:
+    case Setting::kOcrAction:
+    case Setting::kOcrEngine:
       return 0;
     case Setting::kControlPunctuation:
 #ifdef __APPLE__
@@ -61,6 +71,10 @@ int Settings::DefaultValue(Setting setting) {
       return 1;  // Ctrl, as Microsoft 注音
 #endif
     case Setting::kSwitchLife: return 50000000;
+    case Setting::kInputWindowScale:
+      static_assert(Metrics::kDefaultInputWindowScale == 100);
+      return 100;
+    case Setting::kHalfWidthMarks: return kDefaultHalfWidthMarks;
     case Setting::kSimplifiedKeyboardLayout:
       return -1;  // the same as 繁體中文's
     case Setting::kThemeColor:
@@ -94,7 +108,11 @@ const char* Settings::Name(Setting setting) {
     case Setting::kShiftToggle: return "ShiftToggle";
     case Setting::kShiftSide: return "ShiftSide";
     case Setting::kHalfWidthPunctuation: return "HalfWidthPunctuation";
+    case Setting::kHalfWidthMarks: return "HalfWidthMarks";
+    case Setting::kBackslashKey: return "BackslashKey";
+    case Setting::kSymbolKeyboard: return "SymbolKeyboard";
     case Setting::kCjkSpacing: return "CjkSpacing";
+    case Setting::kZhuyinReconversion: return "ZhuyinReconversion";
     case Setting::kFullWidthToggle: return "FullWidthToggle";
     case Setting::kCapsLockToggle: return "CapsLockToggle";
     case Setting::kEnglishToZhuyin: return "EnglishToZhuyin";
@@ -106,7 +124,6 @@ const char* Settings::Name(Setting setting) {
     case Setting::kGridColumns: return "GridColumns";
     case Setting::kRowWidth: return "RowWidth";
     case Setting::kKeyboardLayout: return "KeyboardLayout";
-    case Setting::kAssociatedPhrases: return "AssociatedPhrases";
     case Setting::kDictation: return "Dictation";
     case Setting::kSimplified: return "Simplified";
     case Setting::kSimplifiedToggle: return "SimplifiedToggle";
@@ -120,11 +137,22 @@ const char* Settings::Name(Setting setting) {
     case Setting::kShowModeOnFocus: return "ShowModeOnFocus";
     case Setting::kShowWidthFill: return "ShowWidthFill";
     case Setting::kInputWindow: return "InputWindow";
+    case Setting::kInputWindowScale: return "InputWindowScale";
     case Setting::kBadgeColor: return "BadgeColor";
     case Setting::kCustomBadgeColor: return "CustomBadgeColor";
     case Setting::kVertical: return "Vertical";
     case Setting::kJapanese: return "Japanese";
     case Setting::kSpeechModel: return "SpeechModel";
+    case Setting::kAutomaticSpeech: return "AutomaticSpeech";
+    case Setting::kSpeechChinese: return "SpeechChinese";
+    case Setting::kSpeechEnglish: return "SpeechEnglish";
+    case Setting::kSpeechJapanese: return "SpeechJapanese";
+    case Setting::kGameMode: return "GameMode";
+    case Setting::kOcr: return "Ocr";
+    case Setting::kOcrAction: return "OcrAction";
+    case Setting::kOcrKeepLineBreaks: return "OcrKeepLineBreaks";
+    case Setting::kOcrQrCode: return "OcrQrCode";
+    case Setting::kOcrEngine: return "OcrEngine";
     case Setting::kSpaceAction: return "SpaceAction";
     case Setting::kReturnAction: return "ReturnAction";
     case Setting::kEmojiList: return "EmojiList";

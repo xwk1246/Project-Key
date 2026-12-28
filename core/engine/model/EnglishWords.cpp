@@ -178,6 +178,27 @@ bool EnglishWords::containsMapped(std::string_view word) const {
   return false;
 }
 
+bool EnglishWords::hasPrefixMapped(std::string_view prefix) const {
+  if (prefix.empty()) return false;
+  size_t lo = dataStart_;
+  size_t hi = dataEnd_;
+  std::string line;
+  while (lo < hi) {
+    size_t mid = lo + (hi - lo) / 2;
+    size_t lineStart = lo, nextLineStart = hi;
+    readLineContaining(mid, lo, hi, lineStart, nextLineStart, line);
+    if (line.compare(prefix) < 0) {
+      lo = nextLineStart;
+    } else {
+      hi = lineStart;
+    }
+  }
+  if (lo >= dataEnd_) return false;
+  size_t lineStart = lo, nextLineStart = dataEnd_;
+  readLineContaining(lo, dataStart_, dataEnd_, lineStart, nextLineStart, line);
+  return line.starts_with(prefix);
+}
+
 bool EnglishWords::contains(std::string_view text) const {
   bool any = false;
   std::string word;
@@ -195,6 +216,31 @@ bool EnglishWords::contains(std::string_view text) const {
     start = end + 1;
   }
   return any;
+}
+
+bool EnglishWords::hasPrefix(std::string_view prefix) const {
+  if (prefix.empty() || prefix.find(' ') != std::string_view::npos) return false;
+  std::string lower(prefix);
+  for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  if (mappedSorted_) return hasPrefixMapped(lower);
+  auto it = std::lower_bound(fallbackWords_.begin(), fallbackWords_.end(), std::string_view(lower));
+  return it != fallbackWords_.end() && it->starts_with(lower);
+}
+
+void EnglishWords::forEachWord(const std::function<void(std::string_view)>& fn) const {
+  if (!fn) return;
+  if (!mappedSorted_) {
+    for (std::string_view w : fallbackWords_) fn(w);
+    return;
+  }
+  size_t pos = dataStart_;
+  std::string line;
+  while (pos < dataEnd_) {
+    size_t lineStart = pos, nextLineStart = dataEnd_;
+    readLineContaining(pos, dataStart_, dataEnd_, lineStart, nextLineStart, line);
+    if (!line.empty() && line[0] != '#') fn(line);
+    pos = nextLineStart;
+  }
 }
 
 }  // namespace ProjectKey

@@ -14,7 +14,7 @@ platforms/linux/install.sh
 
 腳本會從 apt 安裝建置工具、建置並安裝兩個 `.deb`，再將 Fcitx5 設為輸入法框架。完成後登出再登入，按 Ctrl+Space 切換。
 
-- 更新：取得新的原始碼後再執行一次。
+- 更新：取得新的原始碼後再執行一次，詳見 [UPDATING.md](UPDATING.md)。
 - 移除：`platforms/linux/uninstall.sh`
 - 只建置套件：`platforms/linux/package-deb.sh`，結果在 `platforms/linux/dist/`。可複製到相同版本的 Ubuntu，以 `sudo apt install ./*.deb` 安裝。
 - 按鍵說明：[docs/input.md](docs/input.md)
@@ -25,16 +25,11 @@ platforms/linux/install.sh
 
 - 移除其他平台、CI、評測語料與模型訓練工具（`tools/prune.sh`）。
 - McBopomofo 與中文模型放在 `vendor/`（`tools/vendor.sh`）。
-- 不含日文輸入、語音輸入與進階模型。
+- 不含日文輸入、語音輸入與進階模型。歡迎視窗仍有「Multilingual（ZH/EN/JA）」選項，但選了也無法輸入日文。
+- 「關於」頁面沒有貢獻者名單（上游改為發行時另外下載）。
+- 螢幕取字（OCR）預設關閉；要使用時需另外以 apt 安裝 `tesseract-ocr` 與 `tesseract-ocr-chi-tra`，辨識 QR Code 另需 `zbar-tools`。
 - 不檢查更新，也不下載模型（CMake 選項 `PROJECTKEY_OFFLINE`，預設開啟）。
 
-## 同步上游（在可連外網的 Linux 上）
+## 更新
 
-```sh
-git merge --no-commit upstream/main   # 已刪除的檔案會顯示衝突，由下一行處理
-tools/prune.sh
-git checkout --ours README.md         # README 有衝突時
-git status                            # 解決其餘衝突
-tools/vendor.sh                       # MCBOPOMOFO_COMMIT 或模型版本有變動時
-git add -A && git commit
-```
+在公司電腦上更新，以及從上游同步新版的步驟，見 [UPDATING.md](UPDATING.md)。

@@ -22,7 +22,8 @@ struct JapaneseCandidate {
 // same right ID have identical future costs. A backward A* search then takes suffixes in order of their
 // cheapest completion, so the first path it finishes is the Viterbi path and later ones follow in cost order.
 inline std::vector<JapaneseCandidate> JapanesePaths(const JapaneseContext& model, const Lattice& lattice,
-                                                    const std::vector<Segment>& baseline, size_t count) {
+                                                    const std::vector<Segment>& baseline, size_t count,
+                                                    const std::vector<bool>& pinnedSegments = {}) {
   struct Arc {
     const LatticeNode* node;
     const std::string* word;
@@ -34,17 +35,46 @@ inline std::vector<JapaneseCandidate> JapanesePaths(const JapaneseContext& model
   std::vector<std::vector<Arc>> arcsInto(lattice.length + 1);
   best[0][0] = 0;
   std::vector<const Segment*> preferred(lattice.length);
-  for (const auto& segment : baseline) preferred[segment.start] = &segment;
+  std::vector<const Segment*> pinnedAt(lattice.length);
+  std::vector<bool> coveredByPinned(lattice.length);
+  for (size_t i = 0; i < baseline.size(); ++i) {
+    const auto& segment = baseline[i];
+    preferred[segment.start] = &segment;
+    if (i < pinnedSegments.size() && pinnedSegments[i]) {
+      pinnedAt[segment.start] = &segment;
+      for (size_t p = segment.start; p < segment.start + segment.length && p < lattice.length; ++p) {
+        coveredByPinned[p] = true;
+      }
+    }
+  }
   for (const auto& node : lattice.nodes) {
-    if (node.overridden) return {};
     size_t end = node.start + node.length;
+    const Segment* pin = pinnedAt[node.start];
+    bool exactPin = pin && pin->length == node.length;
+    if (!exactPin) {
+      if (node.overridden) continue;
+      bool crosses = false;
+      for (size_t p = node.start; p < end && p < lattice.length; ++p) {
+        if (coveredByPinned[p]) {
+          crosses = true;
+          break;
+        }
+      }
+      if (crosses) continue;
+    }
     for (const auto& word : node.unigrams()) {
-      if (word.score() == SingleKanji::kManualScore) break;
+      if (exactPin) {
+        if (word.value() != pin->text) continue;
+      } else if (word.score() == SingleKanji::kManualScore) {
+        break;
+      }
       auto prior = preferred[node.start];
       int support = prior && prior->length == node.length && prior->text == word.value()
                         ? 80 * static_cast<int>(node.length) : 0;
+      bool added = false;
       auto add = [&](JapaneseContext::Entry entry) {
         if (best[node.start].empty()) return;
+        added = true;
         arcsInto[end].push_back({&node, &word.value(), entry, support});
         for (const auto& [right, before] : best[node.start]) {
           auto cost = before + model.edge(right, entry.left) + entry.lexical - support;
@@ -53,7 +83,10 @@ inline std::vector<JapaneseCandidate> JapanesePaths(const JapaneseContext& model
         }
       };
       if (node.punctuation) add({0, 0, 0, true});
-      else model.visit(node.reading, word.value(), add);
+      else {
+        model.visit(node.reading, word.value(), add);
+        if (exactPin && !added) add({0, 0, 0, true});
+      }
     }
   }
   if (best.back().empty()) return {};

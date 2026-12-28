@@ -15,21 +15,25 @@
 
 namespace ProjectKey {
 
-// Stage on the destination filesystem. Never change an existing parent's permissions
-// (it may be shared), and never expose learned text before restricting access.
+// Creates a missing folder for its owner alone. Never changes an existing one's permissions: it may be shared.
+inline bool CreatePrivateFolder(const std::filesystem::path& folder) {
+  std::error_code error;
+  if (!folder.empty() && std::filesystem::create_directories(folder, error)) {
+#ifndef _WIN32
+    std::filesystem::permissions(folder, std::filesystem::perms::owner_all, error);
+#endif
+  }
+  return !error;
+}
+
+// Stage on the destination filesystem. Never expose learned text before restricting access.
 template <class Write>
 bool SavePrivateFile(const std::string& path, Write write) {
   namespace fs = std::filesystem;
   if (path.empty()) return false;
   const auto target = Path(path);
-  const auto parent = target.parent_path();
+  if (!CreatePrivateFolder(target.parent_path())) return false;
   std::error_code error;
-  if (!parent.empty() && fs::create_directories(parent, error)) {
-#ifndef _WIN32
-    fs::permissions(parent, fs::perms::owner_all, error);
-#endif
-  }
-  if (error) return false;
   std::random_device rd;
   fs::path stage;
   bool created = false;

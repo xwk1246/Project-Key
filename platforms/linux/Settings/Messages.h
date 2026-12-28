@@ -53,4 +53,14 @@ inline const char* Tr(const char* source) {
 inline std::string Label(const std::string& source) {
   return FormatLabel(source, Language());
 }
+inline std::string Format(const char* source, std::string_view a, std::string_view b = {}) {
+  std::string out = Tr(source);
+  auto p = out.find("%s");
+  if (p != std::string::npos) out.replace(p, 2, a);
+  if (!b.empty()) {
+    p = out.find("%s");
+    if (p != std::string::npos) out.replace(p, 2, b);
+  }
+  return out;
+}
 }

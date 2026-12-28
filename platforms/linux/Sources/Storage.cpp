@@ -1,4 +1,4 @@
-#include "model/LearningFile.h"
+#include "common/LearningFile.h"
 #include <libsecret/secret.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>

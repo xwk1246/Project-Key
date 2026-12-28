@@ -19,7 +19,7 @@ cp MCBOPOMOFO_COMMIT vendor/mcbopomofo/COMMIT
 
 tools/bigram-trainer/fetch-models.sh  # downloads while there is no vendor/models
 mkdir vendor/models
-for file in data.txt bigram.bin chars.bin sentence.bin; do
+for file in $(awk '{print $2}' tools/bigram-trainer/models.sha256); do
   xz -9 -T0 -c "tools/bigram-trainer/.cache/$file" | split -b 45M -d - "vendor/models/$file.xz."
 done
 cp tools/bigram-trainer/.cache/models-version.txt vendor/models/

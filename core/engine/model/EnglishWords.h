@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,8 +25,15 @@ class EnglishWords {
   // Whether each word of `text`, words separated by spaces, is one, in any case (ok, OK).
   bool contains(std::string_view text) const;
 
+  // Whether any loaded word starts with `prefix` (ASCII case-insensitive, single word).
+  bool hasPrefix(std::string_view prefix) const;
+
+  // Iterates every loaded word in sorted order (used once to index glide-typing templates).
+  void forEachWord(const std::function<void(std::string_view)>& fn) const;
+
  private:
   bool containsMapped(std::string_view word) const;
+  bool hasPrefixMapped(std::string_view prefix) const;
   bool readLineContaining(size_t offset, size_t lo, size_t hi, size_t& lineStart, size_t& nextLineStart,
                           std::string& line) const;
 

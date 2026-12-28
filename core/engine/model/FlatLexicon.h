@@ -180,6 +180,7 @@ class FlatLexicon {
   }
   template <class T>
   T read(std::string_view bytes, size_t pos) const {
+    if (pos > bytes.size() || sizeof(T) > bytes.size() - pos) return T{};
     T value;
     std::memcpy(&value, view(bytes.data() + pos, sizeof value), sizeof value);
     return value;

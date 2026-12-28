@@ -7,11 +7,15 @@
 // "pause", Enter comes once the last rerank has shown.
 // With "cancel", it measures instead how long a rerank takes to stop once dropped (RefineCoordinator::cancelAndWait),
 // at a random point of each sentence's rerank.
-// Usage: RefineReplay <data.txt> <bigram.bin> [sync|pause|cancel] < keys   (chars.bin and sentence.bin beside bigram.bin)
+// "strict" preserves the final rerank even after the join deadline. "wide" also allows eight threads and waits for the first reusable batch.
+// Pass core/data for mixed input without abbreviations, and optionally a file for the settled typing rows.
+// Usage: RefineReplay <data.txt> <bigram.bin> [sync|pause|cancel|strict|wide] [core/data [candidate-trace]] < keys
+// Put chars.bin and sentence.bin beside bigram.bin.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -20,7 +24,13 @@
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#endif
+
 #include "controller/Controller.h"
+#include "model/EnglishWords.h"
 
 using namespace ProjectKey;
 using Clock = std::chrono::steady_clock;
@@ -42,10 +52,14 @@ class ReplaySettings : public Settings {
 class SentClient : public Client {
  public:
   std::string sent;
+  std::vector<std::vector<std::string>> rows;
+  bool trace = false;
   void insertText(const std::string& text) override { sent += text; }
   void setComposition(const Composition&) override {}
-  void showPanel(const PanelContent&) override {}
-  void hidePanel() override {}
+  void showPanel(const PanelContent& panel) override {
+    if (trace) rows = panel.rows;
+  }
+  void hidePanel() override { rows.clear(); }
   void showIndicator(const std::string&) override {}
   void beep() override {}
   std::string textBeforeCaret() override { return {}; }  // each sentence in a field of its own
@@ -70,8 +84,11 @@ void Report(const char* what, std::vector<double> ms) {
 int main(int argc, char** argv) {
   if (argc < 3) return 2;
   const std::string mode = argc > 3 ? argv[3] : "";
+  const bool mixed = argc > 4;
+  if (mode == "wide") SentenceModel::SetWorkerStart(nullptr, true);
   std::string dir = argv[2];
-  dir = dir.substr(0, dir.find_last_of('/') + 1);
+  const size_t slash = dir.find_last_of("/\\");
+  dir.resize(slash == std::string::npos ? 0 : slash + 1);
   auto lm = std::make_shared<Lexicon>();
   lm->loadLanguageModel(argv[1]);
   auto bigram = std::make_shared<Bigram>();
@@ -82,12 +99,23 @@ int main(int argc, char** argv) {
     std::cerr << "cannot load the models\n";
     return 1;
   }
+  std::shared_ptr<SentenceModel> bidirectional;
+  if (std::FILE* file = std::fopen((dir + "bidir.bin").c_str(), "rb")) {
+    std::fclose(file);
+    auto modelPtr = std::make_shared<SentenceModel>();
+    if (!modelPtr->load(dir + "bidir.bin") || !modelPtr->isBidirectional()) {
+      std::cerr << "cannot load " << dir << "bidir.bin\n";
+      return 1;
+    }
+    bidirectional = std::move(modelPtr);
+  }
 
   if (mode == "cancel") {
     RefineCoordinator refines;
     refines.setPost([] {});
     Composer composer(lm, bigram, nullptr, Composer::kContextWeight, Composer::kTrigramWeight, chars);
     composer.setSentenceModel(sentences);
+    if (bidirectional) composer.setBidirectionalModel(bidirectional);
     composer.setDeferredRerank(true);
     std::mt19937 random(7);
     std::vector<double> stops;
@@ -117,39 +145,65 @@ int main(int argc, char** argv) {
 
   ReplaySettings settings;
   settings.set(Setting::kKeyboardLayout, 0);
-  settings.set(Setting::kAbbreviated, 1);
-  settings.set(Setting::kMixedInput, 0);
-  settings.set(Setting::kZhuyinToEnglish, 0);
-  settings.set(Setting::kAssociatedPhrases, 0);
+  settings.set(Setting::kAbbreviated, !mixed);
+  settings.set(Setting::kMixedInput, mixed);
+  settings.set(Setting::kZhuyinToEnglish, mixed);
   std::atomic<bool> posted{false};
   Environment env;
+  if (mixed) {
+    env.mixedWords = std::make_shared<MixedWords>();
+    const std::string data = argv[4];
+    auto english = std::make_shared<EnglishWords>();
+    if (!env.mixedWords->load(data + "/mixed-words") || !english->load(data + "/english-words.txt")) return 1;
+    env.isEnglish = [english](const std::string& word) { return english->contains(word); };
+  }
   env.settings = &settings;
   env.lm = lm;
   env.bigram = bigram;
   env.chars = chars;
   env.sentences = sentences;
+  env.bidirectional = bidirectional;
   if (mode != "sync") env.refines->setPost([&] { posted = true; });
   SentClient client;
+  std::ofstream candidates;
+  if (argc > 5) {
+    candidates.open(argv[5]);
+    if (!candidates) return 1;
+    client.trace = true;
+    settings.set(Setting::kTypingCandidates, 1);
+  }
   Controller controller(env, client, /*personal=*/false);
   controller.setDeferredRerank(true);
+  if (mode == "strict" || mode == "wide") controller.requireSettledRefine(mode == "wide");  // Windows commit policy
   auto runPosted = [&] {
-    if (posted.exchange(false)) env.refines->deliver();
+    if (posted.exchange(false)) controller.pollRefine();
   };
   std::vector<double> enters, tones;
   for (std::string line; std::getline(std::cin, line);) {
     for (char key : line) {
       runPosted();
       auto start = Clock::now();
-      controller.handleKey(KeyFor(key));
-      if (controller.refinePending()) controller.refine();
+      KeyEvent event = KeyFor(key);
+      event.shift = mixed && key >= 'A' && key <= 'Z';
+      if (!controller.handleKey(event) && mixed) client.sent += key;
+      if (controller.refinePending()) controller.refineAfterKey();
       if (key == ' ' || key == '3' || key == '4' || key == '6' || key == '7') {
         tones.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
       }
     }
-    if (mode == "pause") {
+    if (mode == "pause" || client.trace) {
       env.refines->waitIdle();
       env.refines->deliver();  // post may not have run yet when the worker goes idle
       posted = false;
+    }
+    // Trace only after settlement, in a separate run from immediate Enter timings.
+    if (client.trace) {
+      for (const auto& row : client.rows) {
+        candidates << '[';
+        for (const auto& word : row) candidates << word.size() << ':' << word;
+        candidates << ']';
+      }
+      candidates << '\n';
     }
     KeyEvent enter;
     enter.key = Key::kReturn;
@@ -161,6 +215,13 @@ int main(int argc, char** argv) {
     std::fflush(stdout);
     client.sent.clear();
   }
+#ifdef _WIN32
+  PROCESS_MEMORY_COUNTERS counters{};
+  if (GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters))) {
+    std::fprintf(stderr, "peak working set: %zu KiB, peak commit: %zu KiB\n",
+                 counters.PeakWorkingSetSize / 1024, counters.PeakPagefileUsage / 1024);
+  }
+#endif
   Report("tone", tones);
   Report("enter", enters);
   std::fprintf(stderr, "enter past 30 ms: %zu\n",

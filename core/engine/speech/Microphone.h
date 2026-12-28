@@ -27,6 +27,9 @@ class Microphone {
   // Stops and returns what was recorded, at most kDictationLimit (Controller.h) and without the
   // silence at either end (TrimSilence); empty when it was not recording or nothing was said.
   std::vector<float> stop();
+  // What was recorded from sample from on (DictationPreview::next), going on recording; empty before there are
+  // least samples in all. On the same thread as level.
+  std::vector<float> since(size_t from, size_t least) const;
   // The RMS level of what it heard last, 0 to 1, for the bars (Controller::dictationTick); 0 when
   // not recording. On the thread that starts and stops it.
   float level() const;

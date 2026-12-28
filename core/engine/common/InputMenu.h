@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "common/GameApps.h"
+
 namespace ProjectKey {
 
 // 0 for no command, as Windows' menus have it: the commands are the Windows menu ids.
@@ -18,6 +20,8 @@ enum class MenuCommand : unsigned {
   kSettings,
   kEditPhrases,
   kEditExcluded,
+  kGameMode,
+  kOcr,
 };
 
 struct MenuItem {
@@ -31,12 +35,16 @@ struct MenuItem {
 inline constexpr bool kOnScreenKeyboardInMenu = false;
 
 // simplifiedOffered: 簡體中文 is on in the settings, which offers the switch; release: a newer one to
-// update to, or empty; keyboardOffered: offers the on-screen keyboard toggle.
+// update to, or empty; keyboardOffered: offers the on-screen keyboard toggle;
+// game: 遊戲模式 in the app the menu is over.
 inline std::vector<MenuItem> InputMenu(bool simplifiedOffered, bool simplified, bool fullWidth, const std::string& release,
-                                       bool widthOffered, bool keyboardOffered = false, bool keyboardVisible = false) {
+                                       bool widthOffered, bool keyboardOffered = false, bool keyboardVisible = false,
+                                       GameState game = GameState::kNotOffered, bool ocrOffered = false) {
   std::vector<MenuItem> items;
   if (simplifiedOffered) items.push_back({MenuCommand::kSimplified, "簡體中文", true, simplified});
   if (widthOffered) items.push_back({MenuCommand::kFullWidth, "全形", true, fullWidth});
+  if (game != GameState::kNotOffered) items.push_back({MenuCommand::kGameMode, "遊戲模式（Alpha）", true, game != GameState::kOff});
+  if (ocrOffered) items.push_back({MenuCommand::kOcr, "螢幕取字（OCR）"});
   if (keyboardOffered && kOnScreenKeyboardInMenu) items.push_back({MenuCommand::kOnScreenKeyboard, "螢幕鍵盤", true, keyboardVisible});
   if (!items.empty()) items.push_back({MenuCommand::kSeparator, ""});
   if (!release.empty()) items.push_back({MenuCommand::kUpdate, "更新到 " + release});

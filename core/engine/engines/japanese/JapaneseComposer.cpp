@@ -1,10 +1,10 @@
 #include "engines/japanese/JapaneseComposer.h"
+#include "model/Punctuation.h"
 
 #include "engines/japanese/JapanesePath.h"
 #include "engines/japanese/JapaneseRerank.h"
 #include <algorithm>
 #include <cctype>
-#include <chrono>
 #include <cstdlib>
 #include <iterator>
 #include <string_view>
@@ -19,13 +19,7 @@ namespace ProjectKey {
 
 namespace {
 
-constexpr char kSeparator = '-';
 constexpr char kLiteral[] = "_literal_";
-
-double Now() {
-  using namespace std::chrono;
-  return duration<double>(system_clock::now().time_since_epoch()).count();
-}
 
 bool IsHiragana(std::string_view text) {
   std::string value(text);
@@ -445,15 +439,7 @@ char JapaneseComposer::mapPunctuationKey(char key) const {
 
 std::string JapaneseComposer::punctuationReading(char key, bool control) const {
   if (!lm_) return "";
-  if (control && key != '?' && key != ':') {
-    std::string reading = "_ctrl_punctuation_" + std::string(1, key);
-    return lm_->hasUnigrams(reading) ? reading : "";
-  }
-  for (const std::string& prefix :
-       {"_punctuation_" + zhuyinLayout_->name() + "_", std::string("_punctuation_")}) {
-    if (lm_->hasUnigrams(prefix + std::string(1, key))) return prefix + std::string(1, key);
-  }
-  return "";
+  return Punctuation::Reading(*lm_, zhuyinLayout_->name(), key, control);
 }
 
 bool JapaneseComposer::insertPunctuation(char key, bool control) {
@@ -546,8 +532,7 @@ void JapaneseComposer::setCursor(size_t cursor) {
 }
 
 void JapaneseComposer::setUserChoices(std::shared_ptr<UserChoices> userChoices) {
-  userChoices_ = std::move(userChoices);
-  decoder_.setUserChoices(userChoices_);
+  userChoices_ = std::move(userChoices);  // not the decoder's: useLearned applies them
   walk();
 }
 
@@ -564,45 +549,18 @@ void JapaneseComposer::clear() {
 }
 
 std::optional<std::pair<std::string, std::string>> JapaneseComposer::wordIn(size_t from, size_t to) const {
-  const std::vector<std::string>& readings = grid_.readings();
-  if (from >= to || to > readings.size()) return std::nullopt;
-  for (size_t i = from; i < to; i++) {
-    if (readings[i][0] == '_') return std::nullopt;
-  }
-  const std::string& separator = grid_.readingSeparator();
+  if (!spellsWords(from, to)) return std::nullopt;
   std::string word, reading;
   for (const Segment& segment : segments_) {
     if (segment.start + segment.length <= from || segment.start >= to) continue;
-    std::string typed;
-    for (size_t i = segment.start; i < segment.start + segment.length; i++) {
-      typed += (i > segment.start ? separator : "") + readings[i];
-    }
-    if (typed.empty()) return std::nullopt;
-    std::vector<std::string> syllables;
-    for (size_t at = 0;;) {
-      size_t end = typed.find(separator, at);
-      syllables.push_back(typed.substr(at, end - at));
-      if (end == std::string::npos) break;
-      at = end + separator.size();
-    }
-    if (syllables.size() != segment.length) return std::nullopt;
+    const std::string typed = readingsBetween(segment.start, segment.start + segment.length);
     // Japanese words do not map one character per kana (漢字 = か-ん-じ), so whole-segment selection takes the whole word.
     if (segment.start >= from && segment.start + segment.length <= to) {
       word += segment.text;
-      reading += (reading.empty() ? "" : separator) + typed;
+      reading += (reading.empty() ? "" : grid_.readingSeparator()) + typed;
       continue;
     }
-    std::vector<size_t> starts;
-    for (size_t at = 0; at < segment.text.size();) {
-      starts.push_back(at);
-      NextCodePoint(segment.text, at);
-    }
-    starts.push_back(segment.text.size());
-    if (starts.size() - 1 != segment.length) return std::nullopt;
-    size_t first = std::max(from, segment.start) - segment.start;
-    size_t last = std::min(to, segment.start + segment.length) - segment.start;
-    word += segment.text.substr(starts[first], starts[last] - starts[first]);
-    for (size_t i = first; i < last; i++) reading += (reading.empty() ? "" : separator) + syllables[i];
+    if (!appendPart(segment, typed, from, to, word, reading)) return std::nullopt;
   }
   return std::make_pair(word, reading);
 }
@@ -746,6 +704,8 @@ Segment JapaneseComposer::initialConversion() const {
 
 std::optional<Segment> JapaneseComposer::conversionSpan(size_t start, size_t end) const {
   if (start >= end || end > grid_.length()) return {};
+  // The word shown, which learning or the sentence model may have put over the dictionary's first.
+  if (auto shown = segmentFrom(start); shown && shown->length == end - start) return shown;
   if (end - start <= Formosa::Gramambular2::ReadingGrid::kMaximumSpanLength) {
     const auto& node = grid_.spans()[start].nodeOf(end - start);
     if (node) return Segment{node->value(), node->reading(), start, end - start, false, node->isOverridden()};
@@ -879,7 +839,7 @@ bool JapaneseComposer::choose(const Segment& segment, const std::string& value, 
   std::string displaced = segment.text;
   for (const auto& [start, candidate] : choices(segment, fromEnd)) {
     if (candidate.value != value) continue;
-    size_t length = std::count(candidate.reading.begin(), candidate.reading.end(), kSeparator) + 1;
+    size_t length = SyllableCount(candidate.reading);
     Choice undo{start, length, {}, {}};
     for (size_t i = start; i < start + length; i++) {
       undo.readings.push_back(grid_.readings()[i]);
@@ -905,25 +865,10 @@ bool JapaneseComposer::choose(const Segment& segment, const std::string& value, 
     } else {
       undoableChoices_.push_back(std::move(undo));
       walk();
-      std::string previousReading, previousValue, hanContext = decoder_.hanBefore();
-      for (const Segment& before : segments_) {
-        if (before.start + before.length <= start) hanContext += before.text;
-        if (before.start + before.length == start) {
-          previousReading = before.reading;
-          previousValue = before.text;
-        }
-      }
       if (!candidate.reading.empty() && candidate.reading[0] == '_') return true;
       bool isDefaultPick = (start == segment.start && length == segment.length && value == displaced);
       if (isDefaultPick || !learning_) return true;
-      if (userModel_) {
-        userModel_->observe(LatticeDecoder::UserKey(previousReading, previousValue, candidate.reading), value, Now());
-      }
-      if (userChoices_) {
-        const auto& gridR = grid_.readings();
-        std::string nextSyl = (start + length < gridR.size()) ? gridR[start + length] : "";
-        userChoices_->observe(hanContext, nextSyl, candidate.reading, value, displaced);
-      }
+      learnChoice(start, length, candidate.reading, value, displaced);
       return true;
     }
   }
@@ -986,6 +931,31 @@ void JapaneseComposer::setSentenceModel(std::shared_ptr<const SentenceModel> sen
   walk();
 }
 
+// Puts the words picked before (UserChoices::kanaChoice) in the segments the sentence came out in.
+// shortcut: a pick made on a resized segment comes back only where the walk makes the same segment.
+void JapaneseComposer::useLearned() {
+  if (!userChoices_) return;
+  std::string previous;
+  for (size_t i = 0; i < segments_.size(); ++i) {
+    Segment& segment = segments_[i];
+    if (!segment.chosen && !lm_->isUserPhrase(segment.reading, segment.text)) {
+      std::string word = userChoices_->kanaChoice(previous, segment.reading);
+      // The dictionary may have changed since, or the user excluded the word.
+      auto known = [&] {
+        auto words = lm_->getUnigrams(segment.reading);
+        return std::any_of(words.begin(), words.end(), [&](const auto& unigram) { return unigram.value() == word; });
+      };
+      if (!word.empty() && known()) {
+        segment.text = word;
+        segment.doubtful = false;
+        std::erase(segmentWords_[i], word);
+        segmentWords_[i].insert(segmentWords_[i].begin(), word);
+      }
+    }
+    previous = segment.reading;
+  }
+}
+
 void JapaneseComposer::walk() {
   if (lm_ && !FileReads::kComposersKeepPages) lm_->releasePages();
   segments_.clear();
@@ -1023,20 +993,26 @@ void JapaneseComposer::walk() {
   segments_ = std::move(decoded.segments);
   segmentWords_ = std::move(decoded.segmentWords);
   // Short standalone readings depend heavily on sentence-initial usage.
-  bool protectedPath = lattice.length <= 3 && segments_.size() == 1;
+  // Explicit choices, user phrases, learned choices and unknown long names stay pinned without
+  // disabling POS/neural reranking for the rest of the sentence.
+  bool skipRerank = lattice.length <= 3 && segments_.size() == 1;
+  std::vector<bool> pinned(segments_.size(), false);
+  bool allPinned = !segments_.empty();
   std::string lastReading, lastWord;
-  for (const auto& segment : segments_) {
+  for (size_t i = 0; i < segments_.size(); ++i) {
+    const auto& segment = segments_[i];
     if (segment.chosen || (segment.length > 8 && !context.lookup(segment.reading, segment.text).known) ||
         lm_->isUserPhrase(segment.reading, segment.text) ||
-        (userModel_ && userModel_->suggest(LatticeDecoder::UserKey(lastReading, lastWord, segment.reading), Now()).candidate == segment.text)) {
-      protectedPath = true;
-      break;
+        (userModel_ && userModel_->suggest(LatticeDecoder::UserKey(lastReading, lastWord, segment.reading), LatticeDecoder::Now()).candidate == segment.text)) {
+      pinned[i] = true;
+    } else {
+      allPinned = false;
     }
     lastReading = segment.reading;
     lastWord = segment.text;
   }
-  if (!protectedPath) {
-    auto paths = JapanesePaths(context, lattice, segments_, sentences_ ? JapaneseRerank::kPaths : 1);
+  if (!skipRerank && !allPinned) {
+    auto paths = JapanesePaths(context, lattice, segments_, sentences_ ? JapaneseRerank::kPaths : 1, pinned);
     if (!paths.empty()) {
       auto path = std::move(paths[sentences_ ? JapaneseRerank(*sentences_).choose(paths, sentenceCache_) : 0].segments);
       // Keep lexical context for a final homophone after a particle when
@@ -1051,7 +1027,8 @@ void JapaneseComposer::walk() {
       for (auto& word : path) {
         while (i < segments_.size() && segments_[i].start < word.start) ++i;
         if (i < segments_.size() && segments_[i].start == word.start && segments_[i].length == word.length) {
-          word.doubtful = segments_[i].doubtful || word.text != segments_[i].text;
+          word.chosen = segments_[i].chosen;
+          word.doubtful = segments_[i].chosen ? false : (segments_[i].doubtful || word.text != segments_[i].text);
           auto& words = segmentWords_[i];
           std::erase(words, word.text);
           words.insert(words.begin(), word.text);
@@ -1064,6 +1041,7 @@ void JapaneseComposer::walk() {
       segmentWords_ = std::move(ranked);
     }
   }
+  useLearned();
   if (traditional_ && !converting_) {
     for (auto& segment : segments_) {
       if (segment.reading.empty() || segment.reading.front() == '_' || segment.chosen) continue;

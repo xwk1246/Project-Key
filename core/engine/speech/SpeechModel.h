@@ -6,6 +6,7 @@
 // the recording's length. Only platforms built with llama.cpp compile this file.
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -21,8 +22,10 @@ class SpeechModel {
   SpeechModel(const SpeechModel&) = delete;
   SpeechModel& operator=(const SpeechModel&) = delete;
 
-  // The model in folder dir (UTF-8), as a release downloads it (kFileName, kEncoderFileName).
-  bool load(const std::string& dir, int threads);
+  // The model in folder dir (UTF-8), as a release downloads it (kFileName, kEncoderFileName). A transcription
+  // under way asks abandoned often, on its own thread, and gives up once true: a recording that has ended does
+  // not wait for the preview of what was said before (DictationPreview).
+  bool load(const std::string& dir, int threads, std::function<bool()> abandoned);
   bool isLoaded() const;
   // The rate, in samples per second, the recording must be in (16 kHz for both).
   int sampleRate() const;
@@ -37,6 +40,7 @@ class SpeechModel {
 
  private:
   struct Llama;
+  std::function<bool()> abandoned_;  // before the models, which hold on to it
   std::unique_ptr<Llama> llama_;
   std::unique_ptr<BlackBear> blackbear_;
 };
