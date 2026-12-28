@@ -26,6 +26,13 @@ int main() {
   assert(press(combo, repeated) == Action::Consume);
   assert(press(combo, combo) == Action::Press);
   assert(press(combo, combo, true) == Action::Release);
+  const fcitx::Key left("Alt_L");
+  const fcitx::Key leftUp(FcitxKey_Alt_L, fcitx::KeyState::Alt);
+  assert(press(left, alt) == Action::Pass);
+  assert(press(left, left) == Action::Press);
+  assert(press(left, alt, true) == Action::Pass);
+  assert(press(left, leftUp, true) == Action::Release);
+  assert(press(alt, left) == Action::Pass);
   for (int tap = 0; tap < 2; ++tap) {
     assert(press(alt, alt) == Action::Press);
     assert(press(alt, alt) == Action::Consume);

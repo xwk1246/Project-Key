@@ -63,5 +63,7 @@ for name, url in START.items():
             print("   (no licence sentence found)")
     except Exception as e:
         print(f"== {name} ERR {e}")
+if res.keys() != START.keys():
+    raise SystemExit("Incomplete licence check. Keeping previous licence.json.")
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "licence.json"), "w", encoding="utf-8") as f:
     json.dump(res, f, ensure_ascii=False, indent=1)

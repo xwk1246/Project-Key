@@ -3,7 +3,7 @@
 # X11 or as a Wayland input method popup, and the settings windows (Settings/).
 # build.sh fetches McBopomofo (MIT) into build/mcbopomofo and points MCBOPOMOFO here.
 cmake_minimum_required(VERSION 3.16)
-project(fcitx5-projectkey VERSION 0.20.0 LANGUAGES C CXX)
+project(fcitx5-projectkey VERSION 0.21.6 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -44,11 +44,15 @@ target_compile_options(McBopomofoLMLib PRIVATE "SHELL:-include iterator")
 
 # What it learns, which the settings windows also list and delete (core/engine/model/LearningRecords.h).
 pkg_check_modules(STORAGE REQUIRED IMPORTED_TARGET libsecret-1 libcrypto)
-add_library(learning STATIC Sources/Storage.cpp "${CORE}/model/PersonalModel.cpp" "${CORE}/model/UserChoices.cpp" "${CORE}/model/LearningRecords.cpp")
+set(LEARNING_SOURCES "${CORE}/model/PersonalModel.cpp" "${CORE}/model/UserChoices.cpp" "${CORE}/model/LearningRecords.cpp")
+add_library(learning STATIC Sources/Storage.cpp ${LEARNING_SOURCES})
 target_link_libraries(learning PRIVATE PkgConfig::STORAGE)
 target_include_directories(learning PUBLIC "${CORE}" PRIVATE "${MCBOPOMOFO}/Source/Engine")  # CharModel.h includes MemoryMappedFile.h
 # The engine shared with macOS, Windows and iOS.
-add_library(engine STATIC "${CORE}/model/Lexicon.cpp" "${CORE}/model/LatticeDecoder.cpp" "${CORE}/model/CharModel.cpp" "${CORE}/engines/Composer.cpp" "${CORE}/engines/GridComposer.cpp" "${CORE}/engines/zhuyin/ZhuyinComposer.cpp" "${CORE}/engines/pinyin/Reading.cpp" "${CORE}/engines/pinyin/PinyinIndex.cpp" "${CORE}/engines/pinyin/PinyinComposer.cpp" "${CORE}/engines/japanese/JapaneseComposer.cpp" "${CORE}/model/Bigram.cpp" "${CORE}/model/SentenceModel.cpp" "${CORE}/model/MixedWords.cpp" "${CORE}/model/EnglishWords.cpp" "${CORE}/controller/Controller.cpp" "${CORE}/controller/Environment.cpp" "${CORE}/controller/DictationController.cpp" "${CORE}/controller/ModeSwitch.cpp" "${CORE}/controller/CandidateGrid.cpp" "${CORE}/controller/Display.cpp" "${CORE}/common/Settings.cpp" "${CORE}/model/InputMacro.cpp")
+file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS "${CORE}/common/*.cpp" "${CORE}/controller/*.cpp" "${CORE}/engines/*.cpp" "${CORE}/model/*.cpp" "${CORE}/ocr/*.cpp")
+file(GLOB QUIRC_SOURCES CONFIGURE_DEPENDS "${CORE}/ocr/third_party/quirc/*.c")
+list(REMOVE_ITEM ENGINE_SOURCES ${LEARNING_SOURCES})
+add_library(engine STATIC ${ENGINE_SOURCES} ${QUIRC_SOURCES})
 target_include_directories(engine PUBLIC "${CORE}" "${MCBOPOMOFO}/Source/Engine")
 find_package(Threads REQUIRED)  # SentenceModel's matrix products
 target_link_libraries(engine PUBLIC learning McBopomofoLMLib MandarinLib gramambular2_lib Threads::Threads)
@@ -79,16 +83,18 @@ if(PROJECTKEY_LLAMA)
   target_link_libraries(projectkey-speech PRIVATE llama mtmd)
 endif()
 
-foreach(test ComposerTest ControllerTest JapaneseEval RefineReplay)
+foreach(test ComposerTest ControllerTest GermanKeyboardTest JapaneseEval RefineReplay)
   add_executable(${test} "${CORE}/Tests/${test}.cpp")
   target_link_libraries(${test} engine)
 endforeach()
-# Includes SentenceModel.cpp whole to test its thread pool, so it does not link the engine.
+add_executable(OcrTest "${CORE}/Tests/OcrTest.cpp" "${CORE}/ocr/OcrPostProcess.cpp" "${CORE}/ocr/QrDecoder.cpp" ${QUIRC_SOURCES})
+target_include_directories(OcrTest PRIVATE "${CORE}")
 add_executable(PoolStressTest "${CORE}/Tests/PoolStressTest.cpp")
 target_include_directories(PoolStressTest PRIVATE "${CORE}")
 target_link_libraries(PoolStressTest engine Threads::Threads)
 
 set(DATA_DIR "${CMAKE_INSTALL_FULL_DATADIR}/fcitx5/projectkey")
+add_executable(CommitBatchTest Sources/CommitBatchTest.cpp)
 add_executable(DictationShortcutTest Sources/DictationShortcutTest.cpp)
 target_link_libraries(DictationShortcutTest PRIVATE Fcitx5::Utils)
 add_executable(RowsTest Settings/RowsTest.cpp)
@@ -113,18 +119,28 @@ endforeach()
 add_library(projectkey MODULE Sources/ProjectKey.cpp Sources/Panel.cpp Sources/X11Screen.cpp Sources/GnomeScreen.cpp Sources/WaylandScreen.cpp
   ${WAYLAND_PROTOCOL_SOURCES})
 target_include_directories(projectkey PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+# A setting Config lacks stops the build: ConfigSettings::stored has a case for each.
+set_source_files_properties(Sources/ProjectKey.cpp PROPERTIES COMPILE_OPTIONS -Werror=switch)
 target_link_libraries(projectkey PRIVATE engine Fcitx5::Core Fcitx5::Utils Fcitx5::Module::DBus Fcitx5::Module::Wayland Fcitx5::Module::Notifications
   PkgConfig::PANEL)
 if(Fcitx5Core_VERSION VERSION_GREATER_EQUAL 5.1.11)
   target_compile_definitions(projectkey PRIVATE PROJECTKEY_CUSTOM_INFO)
 endif()
 target_compile_definitions(projectkey PRIVATE PROJECTKEY_DATA_DIR="${DATA_DIR}" PROJECTKEY_VERSION="${PROJECT_VERSION}" FCITX_GETTEXT_DOMAIN="fcitx5-projectkey"
-  PROJECTKEY_SETTINGS="${CMAKE_INSTALL_FULL_BINDIR}/projectkey-settings")
+  PROJECTKEY_SETTINGS="${CMAKE_INSTALL_FULL_BINDIR}/projectkey-settings"
+  PROJECTKEY_OCR_HELPER="${CMAKE_INSTALL_FULL_BINDIR}/projectkey-ocr")
 set_target_properties(projectkey PROPERTIES PREFIX "")
+
+# On-demand Shottr-style screen OCR helper (X11/Portal capture, overlay, optional model / native tesseract + quirc QR).
+add_executable(projectkey-ocr Sources/OcrHelper.cpp "${CORE}/common/Settings.cpp" "${CORE}/ocr/OcrPostProcess.cpp" "${CORE}/ocr/QrDecoder.cpp" ${QUIRC_SOURCES})
+target_include_directories(projectkey-ocr PRIVATE "${CORE}")
+target_link_libraries(projectkey-ocr PRIVATE Qt${PROJECTKEY_QT}::Widgets PkgConfig::PANEL)
+install(TARGETS projectkey-ocr DESTINATION "${CMAKE_INSTALL_BINDIR}")
 
 # The settings window, opened from the Fcitx5 menu or the app launcher through the
 # projectkey-settings script: Qt on KDE, GTK (libadwaita) on GNOME when it is built.
-add_executable(projectkey-settings-qt Settings/Qt.cpp)
+file(GLOB SETTINGS_QT CONFIGURE_DEPENDS Settings/Qt*.cpp)
+add_executable(projectkey-settings-qt ${SETTINGS_QT} "${CORE}/common/SymbolKeyboard.cpp")
 # Fcitx5's key names, for the key the 語音輸入鍵 row records.
 target_link_libraries(projectkey-settings-qt PRIVATE learning Qt${PROJECTKEY_QT}::Widgets Qt${PROJECTKEY_QT}::DBus Qt${PROJECTKEY_QT}::Network Fcitx5::Utils)
 target_include_directories(projectkey-settings-qt PRIVATE "${CORE}")  # Models.h
@@ -132,7 +148,8 @@ target_compile_definitions(projectkey-settings-qt PRIVATE PROJECTKEY_VERSION="${
 # libadwaita 1.5 for its dialogs; older ones (Ubuntu 22.04's 1.1) get the Qt window.
 pkg_check_modules(ADWAITA IMPORTED_TARGET libadwaita-1>=1.5 libsoup-3.0 json-glib-1.0)
 if(ADWAITA_FOUND)
-  add_executable(projectkey-settings-gtk Settings/Gtk.cpp)
+  file(GLOB SETTINGS_GTK CONFIGURE_DEPENDS Settings/Gtk*.cpp)
+  add_executable(projectkey-settings-gtk ${SETTINGS_GTK} "${CORE}/common/SymbolKeyboard.cpp")
   target_link_libraries(projectkey-settings-gtk PRIVATE learning PkgConfig::ADWAITA)
   target_include_directories(projectkey-settings-gtk PRIVATE "${CORE}")  # Models.h
   target_compile_definitions(projectkey-settings-gtk PRIVATE PROJECTKEY_VERSION="${PROJECT_VERSION}" PROJECTKEY_DATA_DIR="${DATA_DIR}")
@@ -203,16 +220,22 @@ endif()
 configure_file(projectkey-addon.conf.in projectkey-addon.conf @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/projectkey-addon.conf" RENAME projectkey.conf DESTINATION "${FCITX_INSTALL_PKGDATADIR}/addon")
 install(FILES projectkey.conf DESTINATION "${FCITX_INSTALL_PKGDATADIR}/inputmethod")
-install(FILES "${MCBOPOMOFO}/Source/Data/data.txt" "${MCBOPOMOFO}/Source/Data/associated-phrases-v2.txt" DESTINATION "${DATA_DIR}")
+install(FILES "${MCBOPOMOFO}/Source/Data/data.txt" DESTINATION "${DATA_DIR}")
 install(FILES "${MCBOPOMOFO}/LICENSE.txt" RENAME McBopomofo-LICENSE.txt DESTINATION "${DATA_DIR}")
+# The notices of what is linked in, as their licenses ask.
+install(FILES ../../THIRD_PARTY_NOTICES.md DESTINATION "${DATA_DIR}")
 # The emoji, and the license of their annotations (tools/emoji/build-emoji.py).
 install(FILES ../../core/data/emoji.txt ../../core/data/EMOJI-NOTICE.txt DESTINATION "${DATA_DIR}")
 # The English words typed among Zhuyin, and their license (tools/english-words/build-english-words.py).
 install(FILES ../../core/data/english-words.txt ../../core/data/SCOWL-LICENSE.txt DESTINATION "${DATA_DIR}")
 # OpenCC's table for 簡體中文, and its license.
-install(DIRECTORY ../../core/data/contributors DESTINATION "${DATA_DIR}")
+install(DIRECTORY DESTINATION "${DATA_DIR}/contributors")
+install(DIRECTORY ../../core/data/contributors DESTINATION "${DATA_DIR}" OPTIONAL)
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../core/data/contributors")
+  message("no core/data/contributors: building without the contributor list (run tools/fetch-contributors.py)")
+endif()
 install(DIRECTORY ../../core/data/mixed-words DESTINATION "${DATA_DIR}")
-install(FILES ../../core/data/TSCharacters.txt ../../core/data/OPENCC-LICENSE.txt ../../core/data/changelog.json DESTINATION "${DATA_DIR}")
+install(FILES ../../core/data/TSCharacters.txt ../../core/data/OPENCC-LICENSE.txt ../../core/data/changelog.json ../../core/data/licenses.json DESTINATION "${DATA_DIR}")
 # From tools/bigram-trainer when it was run: the dictionary with the words McBopomofo
 # lacks (it replaces McBopomofo's) and the context ranking models.
 # REQUIRE_MODELS stops the build without them, as releases need them; models-version.txt is
@@ -247,6 +270,9 @@ if(EXISTS "${TRAINED}/japanese.txt")  # optional: 日's lexicon and its notices 
 endif()
 if(EXISTS "${TRAINED}/sentence.bin")  # optional: tools/lm-trainer
   install(FILES "${TRAINED}/sentence.bin" DESTINATION "${DATA_DIR}")
+endif()
+if(EXISTS "${TRAINED}/bidir.bin")  # optional: PKBM0001 bidirectional MLM
+  install(FILES "${TRAINED}/bidir.bin" DESTINATION "${DATA_DIR}")
 endif()
 # Their licenses and sources go with them.
 if(EXISTS "${TRAINED}/data.txt" OR EXISTS "${TRAINED}/bigram.bin")

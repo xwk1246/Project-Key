@@ -34,6 +34,9 @@ class MixedWords {
   // Whether `latinPrefix` starts at least one mixed-word entry.
   bool hasPrefix(const std::string& latinPrefix) const;
 
+  // Whether `latinPrefix` starts at least one official-casing English/brand entry (e.g. "gith" -> "github").
+  bool hasOfficialCasePrefix(const std::string& latinPrefix) const;
+
   // Resolves typed ASCII letters/digits/spaces (with optional leading capital typed before them) as
   // English: whole-string officialCase first, then whole-string isEnglish, then word-by-word across
   // both isEnglish and officialCase so C-row entries (JSON, UI, Ctrl, Canva...) work inside phrases.
@@ -44,9 +47,11 @@ class MixedWords {
  private:
   void seedDefaults();
   bool loadFile(const std::string& path);
+  void rebuildOfficialKeyIndex();
   static std::string NormalizeLatin(const std::string& latin);
 
   std::unordered_map<std::string, std::string> officialCases_;
+  std::vector<std::string> sortedOfficialKeys_;
   std::unordered_map<std::string, std::vector<std::string>> byPrefixAndReading_;
   std::unordered_set<std::string> prefixes_;
 };

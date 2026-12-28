@@ -18,9 +18,11 @@ RULES = {
     "zhuyinSentence": "hasZhuyin && !boBan",
     "canOmitTones": "zhuyinSentence && !abbreviated",
     "chineseSentence": "hasPinyin || zhuyinSentence",
+    "mixedInputActive": "chineseSentence && mixedInput",
+    "canZhuyinToEnglish": "!mixedInputActive",
     "doubtfulInput": "zhuyinSentence || japaneseOn",
     "sentenceInput": "chineseSentence || japaneseOn",
-    "canPickByKeypad": "(sentenceInput && typingCandidates) || (chineseSentence && associatedPhrases)",
+    "canPickByKeypad": "sentenceInput && typingCandidates",
 }
 TARGETS = {
     "linux/Settings/Rows.h": "const bool %s = %s;",
@@ -90,7 +92,8 @@ def check_windows_defaults():
     for window in ("Settings/MainWindow.xaml.cs", "Settings10/Main.cpp"):  # Windows 11's and Windows 10's
         source = (ROOT / "platforms/windows" / window).read_text()
         wrong = []
-        for name, fallback in re.findall(r'Bind\(\w+, L?"(\w+)"(?:, (true|false|-?\d+))?', source):
+        # A fallback worked out at run time (from a setting it replaces) is not checked.
+        for name, fallback in re.findall(r'Bind\(\w+, L?"(\w+)"(?:\)|, (true|false|-?\d+)[,)])', source):
             value = {"": 1, "true": 1, "false": 0}.get(fallback)
             value = int(fallback) if value is None else value
             if name in defaults and defaults[name] is not None and defaults[name] != value:
@@ -100,8 +103,8 @@ def check_windows_defaults():
 
 
 def check_ios_defaults():
-    # KeyboardViewController.mm intentionally overrides these two settings to ON on iOS.
-    ios_overrides = {"Abbreviated": 1, "AssociatedPhrases": 1}
+    # KeyboardViewController.mm intentionally overrides this setting to ON on iOS.
+    ios_overrides = {"Abbreviated": 1}
     source = (ROOT / "platforms/ios/App/ProjectKeyApp.swift").read_text()
     defaults = engine_defaults(win32=False)
     wrong = []

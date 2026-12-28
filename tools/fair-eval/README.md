@@ -1,4 +1,4 @@
-# fair-eval：三套注音輸入法的盲測工具
+# fair-eval：注音輸入法盲測工具
 
 本資料夾收錄盲測所用的工具，用於在受測系統均未接觸過的測試集上，比較 Project Key、善解與 0c 的選字正確率。協定見 [PROTOCOL.md](PROTOCOL.md)；macOS 各輸入法的實測輸出、版本與記憶體紀錄見 [`fair-eval-2026-12` 分支的 reports/fair-2026-12](https://github.com/KoukeNeko/Project-Key/tree/fair-eval-2026-12/reports/fair-2026-12)。測試集位於 [tests/fair/](../../tests/fair/)，**不得用於任何訓練或調校**。
 
@@ -13,6 +13,8 @@
 | `readings.py` | 讀音：`propose` 產生自動提議，`agree` 比較兩位校對者，`apply` 寫出兩份測試集與 `MANIFEST` |
 | `run.py` | 對凍結的測試集執行一套系統，輸出每列送出的文字 |
 | `score.py` | 計算正確率、CER、信賴區間與成對檢定；輸出盲評用的錯誤清單 |
+| [`adapters/llavon/`](#拉風輸入法引擎測試) | 拉風輸入法的 macOS 引擎測試，直接呼叫 C API，與實裝版分開報告 |
+| [`adapters/vchewing/`](#唯音輸入法-523-引擎測試) | 唯音輸入法 v5.2.3 的無頭掛具測試，呼叫 `vChewingDebuggable --cli benchmark`，支援原廠辭典與外掛 DOTF 模型 |
 | `adapters/projectkey/build.ps1` | 以 MSVC 建置 Project Key 的評測介面程式 |
 | `adapters/shanjie/` | 善解的逐鍵驅動程式（Rust，呼叫善解自身的 `cli::replay`）；第二個參數選聊天或書面設定 |
 | `mac/` | macOS 安裝版的驅動程式：`imedrive.swift` 與建出兩個 App 的 `build.sh`，見下方「macOS 安裝版」 |
@@ -178,3 +180,60 @@ python3 -I score.py all/testset.tsv all/primary     # context 條件同法；typ
 | `ruhi` | 如喜 | `org.ruhos.ruhi.inputmethod.RuhI.RuhI.zhHant` | `/Library/Input Methods/RuhI.app` |
 | `gouge` | 狗哥智慧輸入法 | `tw.local.inputmethod.GougeSmartInput.Zhuyin` | `/Library/Input Methods/狗哥智慧輸入法.app` |
 | `zhiyin` | 知音 | `org.zhiyin.inputmethod.Zhiyin` | `/Library/Input Methods/Zhiyin.app` |
+
+## 拉風輸入法引擎測試
+
+在 Apple Silicon 上使用 [ime-unix v0.14.0](https://github.com/llavon-ime/ime-unix/releases/tag/v0.14.0) 的 C API 與同版 macOS 套件內的推論服務、字表和模型。直接解開套件即可，不需要安裝輸入來源。請先準備 Xcode 命令列工具、CMake、nlohmann_json 3.12.0、Python 3 和已登入的 GitHub CLI。
+
+在 `tools/fair-eval/adapters/llavon/` 目錄執行以下指令。若 CMake 找不到 nlohmann_json，可用 `-DCMAKE_PREFIX_PATH` 指定安裝位置。
+
+```bash
+work=$(mktemp -d)
+gh repo clone llavon-ime/ime-unix "$work/src" -- --branch v0.14.0 --depth 1
+gh release download v0.14.0 -R llavon-ime/ime-unix -p '*.pkg' -D "$work"
+pkg="$work/llavon-ime-0.14.0-arm64.pkg"
+echo "3b4acc4ebddeb0622e3172394d51db8bed5eae9827a75dca9db899774e0ecb3f  $pkg" | shasum -a 256 -c - || exit 1
+pkgutil --expand-full "$pkg" "$work/expanded"
+release="$work/expanded/llavon-ime-component.pkg/Payload/Library/Application Support/llavon-ime"
+cmake -S "$work/src/engine" -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
+  -DLLAVON_IME_ENGINE_BUILD_TESTS=OFF \
+  -DLLAVON_IME_TABLE_SOURCE_DIR="$release/payload/share/llavon-ime/tables"
+cmake --build "$work/build" -j 6
+clang++ -std=c++20 -O2 -I "$work/src/engine/include" main.cpp \
+  "$work/build/libllavon_ime_engine.a" "$work/build/protocol/libllavon_ime_protocol.a" \
+  -framework CoreFoundation -o "$work/driver"
+gh api 'repos/Nanako0129/shanjie/contents/eval/variants.tsv?ref=b180ac9' \
+  -H 'Accept: application/vnd.github.raw+json' > "$work/variants.tsv"
+python3 -I benchmark.py "$work/driver" "$release" "$work/variants.tsv" "$work/results"
+```
+
+程式會核對第三批三份題庫的 SHA-256，依 wiki、written、其餘五類的順序執行。先輸入「你好」暖機 15 秒，再逐句清空前文、以大千鍵位連續送鍵，按 Return 後等引擎完成非同步選字。每句最多等 10 秒，逾時或沒有輸出即停止。測試不載入使用者詞庫，不操作候選字。
+
+`results/llavon.tsv` 記錄題號、送出文字及按鍵呼叫耗時。耗時未含等待推論的時間，不能當作輸入延遲。請檢查 `service.log` 的模型載入與後端紀錄。若只取得字表候選，該次結果無效。`sha256.json` 記錄輸入與執行檔雜湊，`scores.json` 和 `scores.md` 由共用的 [score.py](score.py) 產生。此測試未經 macOS 組字視窗，僅評估無前文的引擎選字。
+
+## 唯音輸入法 5.2.3 引擎測試
+
+使用 [vChewing-macOS 5.2.3](https://github.com/vChewing/vChewing-macOS/releases/tag/5.2.3)（commit `6ecf5415`）內建的無頭評測介面 `vChewingDebuggable --cli benchmark`，不需安裝輸入來源，且每次請求皆在隔離的 `InMemoryDefaultsStore` 內執行，不影響本機使用者偏好與詞庫。請先準備 Xcode、Python 3 與已登入的 GitHub CLI。
+
+```bash
+work=$(mktemp -d)
+gh repo clone vChewing/vChewing-macOS "$work/src" -- --branch 5.2.3 --depth 1
+xcodebuild -project "$work/src/vChewing.xcodeproj" -scheme vChewingDebuggable \
+  -configuration Release -derivedDataPath "$work/dd" \
+  CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO build
+app="$work/dd/Build/Products/Release/vChewingDebuggable.app"
+
+# 1. 原廠辭典（無 DOTF）
+python3 -I tools/fair-eval/adapters/vchewing/benchmark.py "$app" "$work/results/stock" \
+  --system-code vchewing-5.2.3 --conditions primary context typed
+
+# 2. 外掛 DOTF 模型（以 Project Key models-2026-12-25 sentence.bin 或善解 1.3.0 tinylm.sjtl 為例）
+#    先依 Issue #231 / BopoMola #143 規格於 $work/dotf/ 備妥模型與 manifest.json（含相符之 model_crc32）
+python3 -I tools/fair-eval/adapters/vchewing/benchmark.py "$app" "$work/results/pksm" \
+  --system-code vchewing-5.2.3-pksm --manifest "$work/dotf/manifest.json" \
+  --conditions primary typed --workers 4 --isolate-circuit-breaker
+```
+
+- **偏好隔離**：每筆請求皆顯式設定 `FetchSuggestionsFromPerceptionOverrideModel: false`、`UserPhrasesDatabaseBypassed: true` 與 `CheckUpdateAutomatically: false`（與 `mac/iso.sh` 一致），並採用大千鍵位（`keyboardParser: 0`）、關閉狂打模式（`furiousTyping: "off"`）。
+- **防斷路器連鎖（`--isolate-circuit-breaker`）**：唯音 5.2.3 的 `ProcessRerankBackend` 內建 2.0 秒單次 RPC 逾時，且 `RerankCircuitBreaker` 於滑動視窗（20 句、最少 8 句）逾時率達 25% 或改選率達 75% 時會永久停用本會話的 DOTF。若依題庫原序於單一會話跑 Project Key DOTF，第 9 句即會跳脫；加上 `--isolate-circuit-breaker` 會先將長短句交錯，並將任何遭斷路器略過的列改以獨立 2 句小批次重跑，使每句皆在未修改版 2.0 秒逾時規則下獲得獨立評估。
+- **記憶體與計分**：腳本透過 macOS `proc_pid_rusage`（`RUSAGE_INFO_V4`）同步追蹤 `vChewingDebuggable` 與其啟動的 `reranker` 子行程，記錄各行程峰值 RSS、footprint 與 `ri_lifetime_max_phys_footprint`。計分預設呼叫 `score.py` 不帶 `--variants`（與第三批 `mac-c` 主表完全一致），亦可傳入 `--variants` 附加 MOE 異體詞表。

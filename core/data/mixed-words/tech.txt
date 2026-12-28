@@ -100,3 +100,104 @@ C	k3s	k3s
 C	k3d	k3d
 C	sqlite3	sqlite3
 C	ytdlp	yt-dlp
+C	gpt4	GPT-4
+C	gpt4o	GPT-4o
+C	gpt5	GPT-5
+C	codex	Codex
+C	windsurf	Windsurf
+C	devin	Devin
+C	grok	Grok
+C	mistral	Mistral
+C	mixtral	Mixtral
+C	cohere	Cohere
+C	sora	Sora
+C	notebooklm	NotebookLM
+C	comfyui	ComfyUI
+C	stablediffusion	Stable Diffusion
+C	openrouter	OpenRouter
+C	lmstudio	LM Studio
+C	dify	Dify
+C	n8n	n8n
+C	crewai	CrewAI
+C	langgraph	LangGraph
+C	llamaindex	LlamaIndex
+C	gradio	Gradio
+C	streamlit	Streamlit
+C	java	Java
+C	php	PHP
+C	perl	Perl
+C	scala	Scala
+C	haskell	Haskell
+C	ocaml	OCaml
+C	zig	Zig
+C	lua	Lua
+C	julia	Julia
+C	matlab	MATLAB
+C	objc	ObjC
+C	solidjs	SolidJS
+C	jquery	jQuery
+C	expressjs	Express.js
+C	nestjs	NestJS
+C	springboot	Spring Boot
+C	laravel	Laravel
+C	pydantic	Pydantic
+C	scipy	SciPy
+C	matplotlib	Matplotlib
+C	opencv	OpenCV
+C	keras	Keras
+C	onnx	ONNX
+C	rocm	ROCm
+C	webgl	WebGL
+C	webgpu	WebGPU
+C	webassembly	WebAssembly
+C	wasm	Wasm
+C	threejs	Three.js
+C	shadcn	shadcn
+C	mariadb	MariaDB
+C	dynamodb	DynamoDB
+C	clickhouse	ClickHouse
+C	elasticsearch	Elasticsearch
+C	duckdb	DuckDB
+C	qdrant	Qdrant
+C	milvus	Milvus
+C	kafka	Kafka
+C	rabbitmq	RabbitMQ
+C	memcached	Memcached
+C	k8s	K8s
+C	prometheus	Prometheus
+C	datadog	Datadog
+C	jenkins	Jenkins
+C	circleci	CircleCI
+C	bitbucket	Bitbucket
+C	jetbrains	JetBrains
+C	intellij	IntelliJ
+C	pycharm	PyCharm
+C	webstorm	WebStorm
+C	goland	GoLand
+C	clion	CLion
+C	androidstudio	Android Studio
+C	wireshark	Wireshark
+C	vmware	VMware
+C	virtualbox	VirtualBox
+C	proxmox	Proxmox
+C	pfsense	pfSense
+C	openwrt	OpenWrt
+C	nixos	NixOS
+C	kalilinux	Kali Linux
+C	raspbian	Raspbian
+C	raspberrypi	Raspberry Pi
+C	arduino	Arduino
+C	esp32	ESP32
+C	wsl2	WSL2
+C	powershell	PowerShell
+C	win11	Win11
+C	win10	Win10
+C	chromeos	ChromeOS
+C	freebsd	FreeBSD
+C	manjaro	Manjaro
+C	opensuse	openSUSE
+C	almalinux	AlmaLinux
+C	rockylinux	Rocky Linux
+C	godot	Godot
+C	githubactions	GitHub Actions
+C	githubcopilot	GitHub Copilot

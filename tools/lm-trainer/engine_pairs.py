@@ -26,6 +26,7 @@ MAX_WORD, MIN_LENGTH, MAX_LENGTH, JOBS = 8, 4, 30, 6
 def main():
     args = [a for a in sys.argv[1:] if a != "--skip"]
     data, adapter, bigram, skip_files = args[0], args[1], args[2], args[3:]
+    adapter = Path(adapter).resolve(strict=True)
     best, sounds = {}, collections.defaultdict(set)  # word -> (score, reading); character -> its syllables
     for line in open(data, encoding="utf-8"):
         parts = line.split()
@@ -72,7 +73,8 @@ def main():
     chunks = [sentences[i:i + size] for i in range(0, len(sentences), size)]
     with ThreadPoolExecutor(JOBS) as pool:
         outputs = [text for texts in pool.map(typed, chunks) for text in texts]
-    assert len(outputs) == len(sentences), "the adapter answered fewer lines than it was given"
+    if not (len(outputs) == len(sentences)):
+        raise AssertionError("the adapter answered fewer lines than it was given")
     pairs = 0
     for (sentence, _), wrong in zip(sentences, outputs):
         differs = [(a, b) for a, b in zip(sentence, wrong) if a != b]

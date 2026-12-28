@@ -1,0 +1,65 @@
+name: 問題回報
+description: 當機、無法輸入、視窗位置或設定異常
+labels: [bug]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台
+      options:
+        - macOS
+        - Windows
+        - Linux（Fcitx5）
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Project Key 版本
+      placeholder: v0.20.1
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: 系統版本
+      placeholder: macOS 15.2、Windows 11 24H2、Ubuntu 24.04 GNOME Wayland
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: 發生的應用程式
+      placeholder: Chrome、Word、LINE…
+  - type: textarea
+    id: steps
+    attributes:
+      label: 重現步驟
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 目前結果
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 預期結果
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 診斷資訊
+      description: 設定 → 關於 → 自我診斷 → 複製診斷資訊。分享前請確認內容。
+      render: text
+  - type: textarea
+    id: media
+    attributes:
+      label: 截圖或錄影

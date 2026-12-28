@@ -1,0 +1,58 @@
+name: Wiki
+
+# Builds docs/wiki with tools/wiki/build.py, which also checks the source citations and page links,
+# and publishes it from main to https://koukeneko.github.io/Project-Key/wiki/.
+on:
+  push:
+    branches: [main]
+    paths: [docs/wiki/**, tools/wiki/**, THIRD_PARTY_NOTICES.md, .github/workflows/wiki.yml]
+  pull_request:
+    paths: [docs/wiki/**, tools/wiki/**, THIRD_PARTY_NOTICES.md, .github/workflows/wiki.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # the pages cite the commit in docs/wiki/wiki.json
+          filter: blob:none
+      - run: python3 -m venv venv && venv/bin/pip install markdown-it-py==4.4.0
+      - run: venv/bin/python tools/wiki/build.py wiki
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wiki
+          path: wiki
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: gh-pages
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: gh-pages
+      - run: rm -rf wiki
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wiki
+          path: wiki
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add wiki
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git commit -m "Update wiki"
+          git pull --rebase
+          git push

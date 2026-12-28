@@ -17,6 +17,8 @@ class PersonalModel {
  public:
   // Counts every run of Han characters in text, its start and end included (CharModel::kBoundary).
   void learn(const std::string& text);
+  // Adds counts() of another model, as if what it learned had been typed here.
+  void merge(const std::vector<std::pair<std::string, uint32_t>>& counts);
   void clear();
   bool empty() const { return triples_.empty(); }
   // `base`, P(next | first, second) without what the user typed, moved toward how often the
@@ -60,6 +62,7 @@ class PersonalModel {
   void add(uint64_t triple, uint32_t count);
   void rebuild(uint32_t divisor = 1, uint32_t minimum = 0);
   void halve();
+  void fade(uint64_t learned);  // after adding that many triples
 
   PersonalCounts<uint64_t> triples_;   // a << 42 | b << 21 | c
   PersonalCounts<uint64_t> pairs_;     // b << 21 | c, over every a

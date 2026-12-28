@@ -55,7 +55,8 @@ with open(sys.argv[3], "w", encoding="utf-8", newline="\n") as readings:
             if score - usual[word] <= -0.5 and written[word] >= 300:
                 readings.write(f"{'-'.join(reading)}\t{word}\t{score - usual[word]:.2f}\n")
 best = lambda reading: max(rows[reading], key=rows[reading].get)
-assert best("わたし") == "私" and best("にほん") == "日本" and best("です") == "です", (best("わたし"), best("にほん"), best("です"))
+if not (best("わたし") == "私" and best("にほん") == "日本" and best("です") == "です"):
+    raise AssertionError((best("わたし"), best("にほん"), best("です")))
 sys.stdout.reconfigure(encoding="utf-8", newline="\n")
 print("# format org.openvanilla.mcbopomofo.sorted")
 # By the reading's bytes, as the lookup's binary search needs; a reading's words stay best first.

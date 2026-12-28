@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{title}} · Project Key Wiki</title>
+<meta name="description" content="{{description}}">
+<link rel="canonical" href="{{url}}">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#F2F0EA">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Project Key Wiki">
+<meta property="og:locale" content="zh_TW">
+<meta property="og:url" content="{{url}}">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:image" content="https://koukeneko.github.io/Project-Key/wiki/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Project Key Wiki：使用說明與開發文件">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="wiki.css">
+<script src="../theme.js"></script>
+<script src="wiki.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">跳到內容</a>
+<header class="top">
+  <button class="menu" type="button" aria-expanded="false" aria-controls="tree">目錄</button>
+  <a class="brand" href="../"><img src="../icon.svg" alt="" width="24" height="24">Project Key</a>
+  <a class="wiki" href="./">Wiki</a>
+  <button class="find" type="button">搜尋 <kbd>/</kbd></button>
+  <a class="gh" href="https://github.com/KoukeNeko/Project-Key">GitHub ↗</a>
+  <button class="theme" type="button" aria-label="暗色模式"></button>
+</header>
+<div class="cols">
+  <nav class="tree" id="tree" aria-label="Wiki 頁面">
+    {{tree}}
+    <p class="stamp">索引於 {{date}}<br><a href="https://github.com/KoukeNeko/Project-Key/tree/{{commit}}">{{short}}</a></p>
+  </nav>
+  <main id="main">
+    <details class="files"><summary>相關原始檔 <small>{{count}}</small></summary><ul>{{files}}</ul></details>
+    <article>
+{{body}}
+    </article>
+    <nav class="near" aria-label="前後頁">{{near}}</nav>
+  </main>
+  <nav class="toc" aria-label="本頁目錄"><p>本頁目錄</p><ul>{{toc}}</ul></nav>
+</div>
+<dialog class="view" aria-label="架構圖">
+  <form method="dialog"><button>關閉</button></form>
+  <div></div>
+</dialog>
+<dialog class="search" aria-label="搜尋 Wiki">
+  <form method="dialog"><input type="search" aria-label="搜尋" placeholder="搜尋 Wiki" autocomplete="off" spellcheck="false" autofocus><button>關閉</button></form>
+  <p role="status"></p>
+  <ol></ol>
+</dialog>
+</body>
+</html>

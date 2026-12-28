@@ -44,7 +44,8 @@ def main():
     chars = sorted(c for c, n in counts.items() if n >= args.min_count)
     vocab_tokens = list(SPECIALS) + chars
     (args.out / "vocab.txt").write_text("".join(token + "\n" for token in vocab_tokens), encoding="utf-8")
-    assert len(vocab_tokens) < 0xD800
+    if not (len(vocab_tokens) < 0xD800):
+        raise AssertionError('Failed check: len(vocab_tokens) < 55296')
     ids = Ids({ord(c): chr(len(SPECIALS) + i) for i, c in enumerate(chars)})
     for name, part in (("train", [t for i, t in enumerate(texts) if i % 100]), ("valid", texts[::100])):
         stream = encode_stream(part, ids)

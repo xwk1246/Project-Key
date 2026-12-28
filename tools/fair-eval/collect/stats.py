@@ -5,7 +5,8 @@ path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 rel, sen, chars = collections.Counter(), collections.Counter(), collections.Counter()
 for line in open(path, encoding="utf-8"):
     r = json.loads(line)
-    assert r["body"] and r["published"] and r["url"] and r["title"], r["url"]
+    if not (r["body"] and r["published"] and r["url"] and r["title"]):
+        raise AssertionError(r["url"])
     n = sum(1 for s in re.split(r"[。！？]", r["body"]) if re.search(r"[一-鿿]", s))
     rel[r["agency"]] += 1
     sen[r["agency"]] += n

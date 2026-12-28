@@ -6,7 +6,7 @@ Files: *
 Copyright: KoukeNeko
 License: MITNC-1.0
 
-Files: usr/share/fcitx5/projectkey/bigram.bin usr/share/fcitx5/projectkey/chars.bin usr/share/fcitx5/projectkey/sentence.bin
+Files: usr/share/fcitx5/projectkey/bigram.bin usr/share/fcitx5/projectkey/chars.bin usr/share/fcitx5/projectkey/sentence.bin usr/share/fcitx5/projectkey/bidir.bin
 Copyright: see MODELS-NOTICE.txt
 License: CC-BY-SA-4.0
 

@@ -3,7 +3,7 @@
 
 Uses only Python standard library so it runs on macOS, Windows, and Linux CI runners
 without installing extra packages. Uses GITHUB_TOKEN / GH_TOKEN when present to avoid
-unauthenticated rate limits. Keeps existing files untouched if GitHub is unreachable.
+unauthenticated rate limits. Fail the build if the contributor list or avatars cannot be downloaded.
 """
 
 from __future__ import annotations
@@ -11,9 +11,10 @@ from __future__ import annotations
 import json
 import os
 import re
-import sys
-import urllib.error
+import shutil
+import tempfile
 import urllib.request
+from https_download import download
 from pathlib import Path
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "KoukeNeko/Project-Key")
@@ -33,7 +34,7 @@ def api_headers() -> dict[str, str]:
 
 def fetch_bytes(url: str, headers: dict[str, str] | None = None) -> bytes:
     req = urllib.request.Request(url, headers=headers or {"User-Agent": "ProjectKey"})
-    with urllib.request.urlopen(req, timeout=20) as resp:
+    with download(req, timeout=20) as resp:
         return resp.read()
 
 
@@ -41,24 +42,12 @@ def fetch_json(url: str):
     return json.loads(fetch_bytes(url, api_headers()).decode("utf-8"))
 
 
-def load_existing_names(tsv_path: Path) -> dict[str, str]:
-    names: dict[str, str] = {}
-    if not tsv_path.is_file():
-        return names
-    for line in tsv_path.read_text(encoding="utf-8").splitlines():
-        parts = line.split("\t")
-        if len(parts) < 2:
-            continue
-        login = Path(parts[0]).stem
-        if login and parts[1].strip():
-            names[login] = parts[1].strip()
-    return names
-
-
 def image_extension(data: bytes) -> str:
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return ".png"
-    return ".jpg"
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    raise ValueError("Invalid contributor avatar")
 
 
 def fetch_completed_issue_reporters() -> list[dict]:
@@ -89,12 +78,14 @@ def fetch_completed_issue_reporters() -> list[dict]:
     return [users[login] for login in sorted(users, key=lambda l: (-counts[l], l.lower()))]
 
 
-def release_credits() -> dict[str, list[dict]]:
-    """Include credited authors missing from GitHub and reporters of still-open issues."""
-    groups = {"程式碼貢獻": "code", "功能建議與問題回報": "issue", "額外協助": "extra"}
+def release_credits(tag: str = "") -> dict[str, list[dict]]:
+    """Include extra helpers and reporters of still-open issues."""
+    groups = {"功能建議與問題回報": "issue", "額外協助": "extra"}
     credits = {role: [] for role in groups.values()}
     notes = Path(__file__).resolve().parents[1] / "distribution" / "release-notes"
     for path in sorted(notes.glob("v*.md")):
+        if tag and path.stem != tag:
+            continue
         role = None
         for line in path.read_text(encoding="utf-8").splitlines():
             if line.startswith("#"):
@@ -107,94 +98,74 @@ def release_credits() -> dict[str, list[dict]]:
     return credits
 
 
-def main() -> int:
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    tsv_path = OUT_DIR / "people.tsv"
-    existing_names = load_existing_names(tsv_path)
-
-    try:
-        contributors = fetch_json(f"https://api.github.com/repos/{REPO}/contributors?per_page=100")
-    except Exception as exc:
-        print(f"warning: could not fetch contributors from GitHub ({exc}); using release credits and existing list", file=sys.stderr)
-        contributors = []
-
-    if not isinstance(contributors, list):
-        return 0
-
+def generate(output: Path) -> None:
+    # The repository sidebar includes bots omitted by the REST contributors API.
+    sidebar = json.loads(fetch_bytes(
+        f"https://github.com/{REPO}/_sidebar/contributors",
+        {"User-Agent": "ProjectKey", "Accept": "application/json"},
+    ))
+    contributors = [
+        {"login": p["login"], "avatar_url": p["avatarUrl"],
+         "name": p.get("profileName") or p["login"]}
+        for p in sidebar["contributors"]
+    ]
+    # The count can leave out a listed bot; only a shorter list means people are missing.
+    if not contributors or len(contributors) < sidebar["contributorCount"]:
+        raise ValueError("incomplete GitHub sidebar")
     people: list[tuple[dict, str]] = [(p, "code") for p in contributors]
     credits = release_credits()
-    credited_issues = {p["login"].lower() for p in credits["issue"]}
-    extra_logins = {p["login"].lower() for p in credits["extra"]}
-    for role in ("code", "extra"):
-        people.extend((p, role) for p in credits[role])
-    try:
-        people.extend((p, "issue") for p in fetch_completed_issue_reporters())
-    except Exception as exc:
-        print(f"warning: could not fetch completed issue reporters ({exc}); keeping existing and credited reporters", file=sys.stderr)
-
+    people.extend((p, "extra") for p in credits["extra"])
+    # The release is published after packaging. Read its credits from the tag.
+    tag = os.environ.get("TAG")
+    if tag:
+        current = release_credits(tag)
+        people.extend((p, "issue") for p in current["issue"])
+    people.extend((p, "issue") for p in fetch_completed_issue_reporters())
     people.extend((p, "issue") for p in credits["issue"])
     rows: list[str] = []
     seen_logins: set[str] = set()
-    seen_issues: set[str] = set()
 
     for person, role in people:
-        if not isinstance(person, dict) or person.get("type") != "User":
+        if not isinstance(person, dict):
             continue
         login = (person.get("login") or "").strip()
         avatar_url = (person.get("avatar_url") or "").strip()
         if not login or not avatar_url or "/" in login or ".." in login:
             continue
-        if role != "extra" and login.lower() in extra_logins:
-            continue
-        if role == "issue":
-            if login.lower() in seen_issues:
-                continue
-            seen_issues.add(login.lower())
-        if login.lower() in seen_logins and not (role == "issue" and login.lower() in credited_issues):
+        if login.lower().endswith("[bot]") or login.lower() in seen_logins:
             continue
         seen_logins.add(login.lower())
 
-        display_name = existing_names.get(login, "")
-        if not display_name or avatar_url.startswith("https://github.com/"):
-            try:
-                profile = fetch_json(f"https://api.github.com/users/{login}")
-                avatar_url = profile.get("avatar_url") or avatar_url
-                display_name = display_name or (profile.get("name") or "").strip()
-            except Exception:
-                pass
+        display_name = person.get("name")
+        if not display_name:
+            profile = fetch_json(f"https://api.github.com/users/{login}")
+            avatar_url = profile.get("avatar_url") or avatar_url
+            display_name = (profile.get("name") or "").strip()
         if not display_name:
             display_name = login
         display_name = display_name.replace("\t", " ").replace("\n", " ").strip()
 
+        avatar_url = re.sub(r"([?&])s=\d+", r"\g<1>s=96", avatar_url)
         sep = "&" if "?" in avatar_url else "?"
-        try:
-            img_data = fetch_bytes(f"{avatar_url}{sep}s=96")
-            ext = image_extension(img_data)
-            filename = f"{login}{ext}"
-            (OUT_DIR / filename).write_bytes(img_data)
-            # Remove stale file if extension changed (e.g. .png -> .jpg)
-            other_ext = ".jpg" if ext == ".png" else ".png"
-            other_path = OUT_DIR / f"{login}{other_ext}"
-            if other_path.exists():
-                other_path.unlink()
-        except Exception as exc:
-            # Keep any already-present local avatar if download failed
-            existing_file = next((f"{login}{e}" for e in (".png", ".jpg") if (OUT_DIR / f"{login}{e}").is_file()), None)
-            if not existing_file:
-                print(f"warning: skipping avatar for {login} ({exc})", file=sys.stderr)
-                continue
-            filename = existing_file
-
+        img_data = fetch_bytes(avatar_url if "s=96" in avatar_url else f"{avatar_url}{sep}s=96")
+        filename = login + image_extension(img_data)
+        (output / filename).write_bytes(img_data)
         rows.append(f"{filename}\t{display_name}\t{role}")
 
-    # Keep the checked-in snapshot when an API returns a partial list.
-    if tsv_path.is_file():
-        for row in tsv_path.read_text(encoding="utf-8").splitlines():
-            if row and Path(row.split("\t")[0]).stem.lower() not in seen_logins:
-                rows.append(row)
-    if rows:
-        tsv_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
-        print(f"updated {tsv_path} ({len(rows)} contributors)")
+    if not any(row.endswith("\tcode") for row in rows):
+        raise ValueError("No human contributors found")
+    (output / "people.tsv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    print(f"Generated {len(rows)} contributors")
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory(dir=OUT_DIR.parent) as tmp:
+        output = Path(tmp) / "contributors"
+        output.mkdir()
+        generate(output)
+        if OUT_DIR.exists():
+            shutil.rmtree(OUT_DIR)
+        output.rename(OUT_DIR)
     return 0
 
 

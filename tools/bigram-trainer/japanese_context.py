@@ -7,12 +7,14 @@ import json
 src = pathlib.Path(sys.argv[1])
 root = pathlib.Path(__file__).resolve().parents[2]
 ids = (src / "id.def").read_text().splitlines()
-assert "人名" in ids[1921] and "地域" in ids[1924] and "地域" in ids[1928]
+if not ("人名" in ids[1921] and "地域" in ids[1924] and "地域" in ids[1928]):
+    raise AssertionError("Failed check: '人名' in ids[1921] and '地域' in ids[1924] and ('地域' in ids[1928])")
 entries = {}
 analyses = {}
 long_words = {}
 files = sorted(src.glob("dictionary0?.txt"))
-assert len(files) == 10
+if not (len(files) == 10):
+    raise AssertionError('Failed check: len(files) == 10')
 for path in files:
     for line in path.read_text().splitlines():
         kana, left, right, cost, word = line.split("\t")[:5]
@@ -41,14 +43,17 @@ def fingerprint(key):
 with (root / "core/data/japanese-context.bin").open("wb") as out:
     with (src / "connection_single_column.txt").open() as matrix:
         size = int(next(matrix))
-        assert size == len(ids) and size < 4096
+        if not (size == len(ids) and size < 4096):
+            raise AssertionError('Failed check: size == len(ids) and size < 4096')
         out.write(struct.pack("<4sII", b"JPC2", size, sum(map(len, analyses.values()))))
         costs = bytes(max(0, min(255, (int(x) + 4096) // 64)) for x in matrix)
-        assert len(costs) == size * size
+        if not (len(costs) == size * size):
+            raise AssertionError('Failed check: len(costs) == size * size')
         out.write(costs)
     previous = -1
     for key, spelling in sorted((fingerprint(k), k) for k in entries):
-        assert key > previous
+        if not (key > previous):
+            raise AssertionError('Failed check: key > previous')
         previous = key
         flags = entries[spelling][3]
         for (left, right), cost in sorted(analyses[spelling].items(), key=lambda item: item[1]):

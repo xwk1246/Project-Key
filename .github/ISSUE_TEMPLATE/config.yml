@@ -1,0 +1,7 @@
+contact_links:
+  - name: 使用問題
+    url: https://github.com/KoukeNeko/Project-Key/discussions/categories/q-a
+    about: 安裝、設定與操作問題
+  - name: Wiki
+    url: https://koukeneko.github.io/Project-Key/wiki/
+    about: 使用說明

@@ -154,6 +154,7 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     dry = "--dry" in sys.argv
     out, seen = [], set()
+    failures = 0
     for key in args or SITES:
         cfg = SITES[key]
         cand = {}
@@ -165,6 +166,7 @@ def main():
                     if d in WANT and u not in cand and not re.search(r"停機|系統維護|徵才|招標", t):
                         cand[u] = re.sub(r"\s*[(（-]?另開新?視窗[)）]?$", "", t).removeprefix("移至")
             except Exception as e:
+                failures += 1
                 print(f"[{key}] list error {lu}: {e}")
         n_ok = 0
         for u, lt in cand.items():
@@ -173,6 +175,7 @@ def main():
             except Exception as e:
                 a, err = None, f"{type(e).__name__}: {e}"
             if err:
+                failures += 1
                 print(f"[{key}] SKIP {u}: {err}")
                 continue
             nd = norm(a["published"] or "")
@@ -199,6 +202,8 @@ def main():
                     print("     DROP :", d[:70])
         print(f"[{key}] kept {n_ok}/{len(cand)}")
     if not dry:
+        if failures or not out:
+            raise SystemExit(f"News collection incomplete ({failures} errors, {len(out)} records). No files replaced.")
         with open(os.path.join(HERE, "licence.json"), encoding="utf-8") as f:
             lic = json.load(f)
         keep, excl = [], []

@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "model/CharModel.h"
-#include "model/LearningFile.h"
+#include "common/LearningFile.h"
 #include "common/Utf8.h"
 
 namespace ProjectKey {
@@ -62,6 +62,22 @@ void PersonalModel::learn(const std::string& text) {
     }
   }
   endRun();
+  fade(learned);
+}
+
+void PersonalModel::merge(const std::vector<std::pair<std::string, uint32_t>>& counts) {
+  std::lock_guard<std::mutex> lock(countsMutex_);
+  uint64_t learned = 0;
+  for (const auto& [text, count] : counts) {
+    uint64_t triple = 0;
+    if (!ParseTriple(text, triple)) continue;
+    add(triple, count);
+    learned += count;
+  }
+  fade(learned);
+}
+
+void PersonalModel::fade(uint64_t learned) {
   sinceHalving_ += learned;
   if (sinceHalving_ >= kHalfLife) halve();
   if (triples_.size() > kMaxTriples) {

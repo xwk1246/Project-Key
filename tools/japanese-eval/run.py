@@ -41,11 +41,15 @@ def main():
     check_frozen(args.rows)
     with args.rows.open(encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE))
-    command = [args.eval, args.models] + ([args.sentence_model] if args.sentence_model else [])
+    executable = Path(args.eval).resolve(strict=True)
+    if not executable.is_file():
+        parser.error("Expected a JapaneseEval executable file")
+    command = [executable, args.models] + ([args.sentence_model] if args.sentence_model else [])
     feed = "".join(f"OK:\t{r['kana']}\t\tConversion Expected\t{r['sentence']}\n" for r in rows)
     done = subprocess.run(command, input=feed, capture_output=True, text=True, check=True)
     outputs = [line.split("\t")[2] for line in done.stdout.splitlines()]
-    assert len(outputs) == len(rows), "JapaneseEval skipped a row"
+    if not (len(outputs) == len(rows)):
+        raise AssertionError("JapaneseEval skipped a row")
 
     totals = {}
     for row, output in zip(rows, outputs):

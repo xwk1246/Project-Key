@@ -22,19 +22,22 @@ inline bool ReloadLearningFile(const std::shared_ptr<Model>& model, const std::s
 
 // Both models rewrite their entire file. Coalesce rapid changes independently,
 // but always flush on deactivation, explicit deletion and forgetting a choice.
-// A file changed elsewhere since it was read is read again instead, so the edit is not written over.
+// A file changed elsewhere since it was read is read again instead, so the edit is not written over; true then.
 template <class Model>
-inline void SaveLearning(const std::shared_ptr<Model>& model, const std::string& path, bool& dirty,
+inline bool SaveLearning(const std::shared_ptr<Model>& model, const std::string& path, bool& dirty,
                          std::chrono::steady_clock::time_point& saved, bool force,
                          std::optional<FileVersion>& known,
                          std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now(),
                          RefineCoordinator* refines = nullptr) {
-  if (!dirty || !model || path.empty()) return;
-  if (!force && saved != std::chrono::steady_clock::time_point{} && now - saved < std::chrono::seconds(5)) return;
+  if (!dirty || !model || path.empty()) return false;
+  if (!force && saved != std::chrono::steady_clock::time_point{} && now - saved < std::chrono::seconds(5)) return false;
   saved = now;
-  if (known && ReloadLearningFile(model, path, known, dirty, refines)) return;
+  LearningFile::Lock lock(path);
+  if (!lock) return false;
+  if (ReloadLearningFile(model, path, known, dirty, refines)) return true;
   if (model->save(path)) dirty = false;
   known = FileStamp(path);
+  return false;
 }
 
 inline void SavePersonal(Environment& env, bool force) {
@@ -43,11 +46,15 @@ inline void SavePersonal(Environment& env, bool force) {
 }
 
 inline void SaveUserChoices(Environment& env, bool force) {
-  SaveLearning(env.userChoices, env.userChoicesPath, env.userChoicesDirty, env.userChoicesSaved, force, env.userChoicesStamp,
-               std::chrono::steady_clock::now(), env.refines.get());
+  if (SaveLearning(env.userChoices, env.userChoicesPath, env.userChoicesDirty, env.userChoicesSaved, force, env.userChoicesStamp,
+                   std::chrono::steady_clock::now(), env.refines.get())) {
+    ClearRecentChoices(env);
+  }
   std::string pinyinPath = !env.pinyinUserChoicesPath.empty() ? env.pinyinUserChoicesPath : PinyinUserChoicesPath(env);
-  SaveLearning(env.pinyinUserChoices, pinyinPath, env.pinyinUserChoicesDirty, env.pinyinUserChoicesSaved, force, env.pinyinUserChoicesStamp,
-               std::chrono::steady_clock::now(), env.refines.get());
+  if (SaveLearning(env.pinyinUserChoices, pinyinPath, env.pinyinUserChoicesDirty, env.pinyinUserChoicesSaved, force, env.pinyinUserChoicesStamp,
+                   std::chrono::steady_clock::now(), env.refines.get()) && env.pinyinUserModel) {
+    *env.pinyinUserModel = *NewUserModel();
+  }
 }
 
 }  // namespace ProjectKey

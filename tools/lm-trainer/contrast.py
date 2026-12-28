@@ -21,6 +21,8 @@ import random
 import sys
 import time
 
+from model_source import model_source
+
 MAX_WORD = 4
 MAX_LENGTH = 60        # a sentence and its two marks fit train.py's context of 64
 WORD_FLOOR, CHAR_FLOOR = -7.0, -5.0  # rarer than this, nobody is offered it in its place
@@ -61,9 +63,11 @@ def wrong_one(sentence, others, rng):
 
 def test():
     others = confusable(["ㄉㄧㄥˋ-ㄨㄟˋ 定位 -4", "ㄉㄧㄥˋ-ㄨㄟˋ 訂位 -5", "ㄊㄚ 他 -2", "ㄊㄚ 她 -2", "ㄗㄞˋ 在 -2", "ㄗㄞˋ 再 -3", "ㄗㄞˋ 載 -6"])
-    assert others["訂位"][0] == ["定位"] and "他" not in others and others["在"][0] == ["再"]
+    if not (others["訂位"][0] == ["定位"] and "他" not in others and others["在"][0] == ["再"]):
+        raise AssertionError("Failed check: others['訂位'][0] == ['定位'] and '他' not in others and (others['在'][0] == ['再'])")
     rng = random.Random(0)
-    assert wrong_one("很難訂位", others, rng) == "很難定位" and wrong_one("他很好", others, rng) is None
+    if not (wrong_one("很難訂位", others, rng) == "很難定位" and wrong_one("他很好", others, rng) is None):
+        raise AssertionError("Failed check: wrong_one('很難訂位', others, rng) == '很難定位' and wrong_one('他很好', others, rng) is None")
     print("ok")
 
 
@@ -87,7 +91,8 @@ def main():
 
     rng = random.Random(0)
     others = confusable(open(args.data, encoding="utf-8"))
-    tokenizer = BertTokenizerFast.from_pretrained(args.model)
+    source, revision = model_source(args.model)
+    tokenizer = BertTokenizerFast.from_pretrained(source, revision=revision, local_files_only=True, trust_remote_code=False)
     vocab = tokenizer.get_vocab()
     unk, cls, sep, pad = (vocab[t] for t in ("[UNK]", "[CLS]", "[SEP]", "[PAD]"))
     pairs = []
@@ -104,7 +109,7 @@ def main():
     print(f"{len(pairs)} pairs, such as {pairs[:3]}", flush=True)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    model = GPT2LMHeadModel.from_pretrained(args.model).to(device)
+    model = GPT2LMHeadModel.from_pretrained(source, revision=revision, local_files_only=True, trust_remote_code=False, use_safetensors=True).to(device)
     decay = [p for p in model.parameters() if p.dim() >= 2]
     rest = [p for p in model.parameters() if p.dim() < 2]
     optimizer = torch.optim.AdamW([{"params": decay, "weight_decay": 0.1}, {"params": rest, "weight_decay": 0}], lr=args.lr, betas=(0.9, 0.95))

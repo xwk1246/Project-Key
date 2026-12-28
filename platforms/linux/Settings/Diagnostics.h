@@ -31,13 +31,13 @@ std::string Diagnostics(bool gtk, bool available, Lookup lookup) {
   // New settings require explicit review before appearing in a report.
   static constexpr std::string_view fields[] = {
       "TraditionalChinese", "KeyboardLayout", "Simplified", "SimplifiedKeyboardLayout", "BoBan", "OmitTones",
-      "DigitPicks", "CompositionLimit", "ShuangpinKeys", "Abbreviated", "FuzzySounds", "MixedInput", "CjkSpacing", "EnglishMode",
+      "DigitPicks", "CompositionLimit", "ShuangpinKeys", "Abbreviated", "FuzzySounds", "MixedInput", "CjkSpacing", "ZhuyinReconversion", "EnglishMode",
       "CapsLockToggle", "EnglishPhraseFirst", "Japanese", "JapanesePrivate", "JapaneseTraditional", "ModePerApp",
-      "ShowModeOnFocus", "Juche", "ShiftToggle", "ShiftSide", "SimplifiedToggle", "FullWidthToggle", "ControlPunctuation", "HalfWidthPunctuation",
-      "EmojiList", "EnglishToZhuyin", "ZhuyinToEnglish", "TabSwitchesMode", "Dictation", "SpeechModel",
-      "CandidatePosition", "NextDoubtful", "AssociatedPhrases", "SelectionKeys", "KeypadPicks", "WheelScroll",
+      "ShowModeOnFocus", "Juche", "ShiftToggle", "ShiftSide", "SimplifiedToggle", "FullWidthToggle", "ControlPunctuation", "HalfWidthPunctuation", "BackslashKey", "SymbolKeyboard",
+      "EmojiList", "EnglishToZhuyin", "ZhuyinToEnglish", "TabSwitchesMode", "Dictation", "AutomaticSpeech", "SpeechChinese", "SpeechEnglish", "SpeechJapanese",
+      "CandidatePosition", "NextDoubtful", "SelectionKeys", "KeypadPicks", "WheelScroll",
       "SpaceAction", "ReturnAction", "AddWordCursor", "TypingCandidates", "Vertical", "GridColumns", "RowWidth",
-      "Appearance", "ShowModeBadge", "ShowWidthFill", "ProofPreview", "ChoosingProof", "InputWindow", "RememberChoices"};
+      "Appearance", "ShowModeBadge", "ShowWidthFill", "ProofPreview", "ChoosingProof", "InputWindow", "InputWindowScale", "RememberChoices"};
   if (available) for (const auto& group : Groups()) for (const auto& row : group.rows) {
     if (row.kind != Row::kToggle && row.kind != Row::kChoice && row.kind != Row::kInputMethod) continue;
     std::string_view key(row.key);

@@ -38,9 +38,11 @@ struct SpeechModel::Llama {
 SpeechModel::SpeechModel() = default;
 SpeechModel::~SpeechModel() = default;
 
-bool SpeechModel::load(const std::string& dir, int threads) {
+bool SpeechModel::load(const std::string& dir, int threads, std::function<bool()> abandoned) {
+  abandoned_ = std::move(abandoned);
+  auto asked = [](void* self) { return static_cast<SpeechModel*>(self)->abandoned_(); };
   if (BlackBear::Recognizes(Utf8(Path(dir) / kEncoderFileName))) {
-    auto loaded = BlackBear::Load(dir, threads);
+    auto loaded = BlackBear::Load(dir, threads, asked, this);
     if (!loaded) return false;
     llama_.reset();
     blackbear_ = std::move(loaded);
@@ -64,6 +66,8 @@ bool SpeechModel::load(const std::string& dir, int threads) {
   contextParams.n_batch = kBatchTokens;
   contextParams.n_threads = threads;
   contextParams.n_threads_batch = threads;
+  contextParams.abort_callback = asked;
+  contextParams.abort_callback_data = this;
   llama->context = llama_init_from_model(llama->model, contextParams);
   if (!llama->context) return false;
   mtmd_context_params encoderParams = mtmd_context_params_default();

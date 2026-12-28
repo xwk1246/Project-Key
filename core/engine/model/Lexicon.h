@@ -19,7 +19,7 @@
 #include "model/FlatLexicon.h"
 #include "model/JapaneseNames.h"
 #include "ParselessPhraseDB.h"
-#include "engines/pinyin/Reading.h"
+#include "model/Reading.h"
 
 namespace ProjectKey {
 
@@ -37,7 +37,7 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   // file, in the same form, are never offered. A missing file has none. With a romanization, a reading
   // may be spelled in it instead (xiao3-jian4), a syllable without a tone digit standing for any tone.
   void loadUserPhrases(const std::string& path, const std::string& excludedPath,
-                       Romanization romanization = Romanization::kNone);
+                       Romanization romanization = Romanization::kNone, const std::string& aliases = {});
   // What is wrong with the first line of those files that has no effect, for the user; empty for none.
   const std::string& userPhrasesProblem() const { return userPhrasesProblem_; }
   // The emoji (core/data/emoji.txt; a missing file has none): each word's reading offers its emoji

@@ -113,6 +113,14 @@ std::vector<float> Microphone::stop() {
   return TrimSilence(samples, sampleRate);
 }
 
+std::vector<float> Microphone::since(size_t from, size_t least) const {
+  if (!device_) return {};
+  std::lock_guard<std::mutex> lock(device_->mutex);
+  const std::vector<float>& samples = device_->samples;
+  if (samples.size() < least || samples.size() <= from) return {};
+  return {samples.begin() + static_cast<std::ptrdiff_t>(from), samples.end()};
+}
+
 float Microphone::level() const { return device_ ? device_->level.load() : 0; }
 
 }  // namespace ProjectKey

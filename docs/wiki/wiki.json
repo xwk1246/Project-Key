@@ -1,0 +1,14 @@
+{
+  "commit": "3fc4214400193d1b6ea003e5299e246ae59007f1",
+  "pages": [
+    ["overview", ["build"]],
+    ["input-methods", ["keybindings", "settings-and-privacy", "linux-desktop-guide"]],
+    ["engine", ["controller", "candidates", "zhuyin", "pinyin", "japanese", "mixed-input"]],
+    ["conversion", ["lexicon", "decoder", "sentence-model", "personalization", "training"]],
+    ["speech", []],
+    ["platforms", ["macos", "windows", "windows-settings", "linux", "ios", "settings"]],
+    ["quality", ["testing", "benchmark"]],
+    ["release", []],
+    ["licenses", []]
+  ]
+}

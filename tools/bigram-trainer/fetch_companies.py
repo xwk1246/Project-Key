@@ -10,6 +10,10 @@ import io
 import re
 import sys
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from https_download import download
 
 HAN = re.compile(r"[一-鿿]{2,8}")
 # Match train.sh: everyday Taiwanese text and McBopomofo's dictionary use 布 台 帳.
@@ -55,7 +59,7 @@ def extract_terms(rows, market):
 
 def fetch_csv(url):
     request = urllib.request.Request(url, headers={"User-Agent": "ProjectKey/1.0"})
-    raw = urllib.request.urlopen(request, timeout=30).read().decode("utf-8-sig")
+    raw = download(request, timeout=30).read().decode("utf-8-sig")
     return list(csv.DictReader(io.StringIO(raw)))
 
 

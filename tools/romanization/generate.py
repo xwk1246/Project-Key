@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes core/engine/engines/pinyin/RomanizationTable.inc: each dictionary syllable's spellings in the
+"""Writes core/engine/model/RomanizationTable.inc: each dictionary syllable's spellings in the
 romanizations Setting::kKeyboardLayout offers besides the Zhuyin layouts.
 
 Usage: generate.py <McBopomofo data.txt> <out.inc>

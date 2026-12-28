@@ -2,7 +2,7 @@
 """Writes a train.py model as sentence.bin for core/engine/SentenceModel.
 
 Usage:
-  export.py <model dir> <sentence.bin> [--quant fp16|int8] [--flags N]
+  export.py <model dir> <sentence.bin> [--quant fp16|int8|q4] [--flags N]
   export.py --convert-v1-to-v2 <in_v1.bin> <out_v2.bin> [--flags N]
 
 Formats (little endian):
@@ -17,6 +17,11 @@ Formats (little endian):
       - 2D matrices (tokenEmbedding, attnW, projW, fcW, fcProjW):
           float32 scales[rows] followed by int8 data[rows * cols],
           where original ~= int8 * scale and scale = max(|row|) / 127.0.
+
+  PKSM0003 (Group-32 symmetric INT4 transformer layers, INT8 tokenEmbedding):
+    magic "PKSM0003", uint32[6] (vocab, layers, heads, embd, context, flags),
+    same tensor order as PKSM0002; tokenEmbedding stays per-row INT8, while
+    attnW/projW/fcW/fcProjW use PKBM0002 Group-32 INT4 blocks (18 B / 32 cols).
 """
 import argparse
 import json
@@ -24,36 +29,65 @@ import struct
 from pathlib import Path
 
 import numpy as np
+from model_source import model_source
 
 MAGIC_V1 = b"PKSM0001"
 MAGIC_V2 = b"PKSM0002"
+MAGIC_V3 = b"PKSM0003"
 FLAG_SELF_NORMALIZED = 1 << 1
 INT8_MAX = 127.0
+
+
+def pack_q4_g32(w_f32):
+    """Pack a 2D float32 matrix [rows, cols] into Group-32 symmetric INT4 blocks (18 B / 32 cols)."""
+    arr = np.asarray(w_f32, dtype=np.float32)
+    rows, cols = arr.shape
+    if cols % 32 != 0:
+        raise ValueError(f"cols={cols} must be a multiple of 32")
+    groups = cols // 32
+    g = arr.reshape(rows, groups, 32)
+    max_abs = np.max(np.abs(g), axis=2, keepdims=True)
+    scale_f16 = np.maximum(max_abs / 7.0, 1e-7).astype(np.float16)
+    scale = scale_f16.astype(np.float32)
+    q = np.clip(np.rint(g / scale), -7, 7).astype(np.int16) + 8
+    lo = q[:, :, :16].astype(np.uint8)
+    hi = q[:, :, 16:].astype(np.uint8)
+    packed = lo | (hi << 4)
+    scale_bytes = scale_f16.reshape(rows, groups, 1).view(np.uint8)
+    return np.concatenate([scale_bytes, packed], axis=2).tobytes()
 
 
 def quantize_per_row_int8(matrix_f32):
     """Quantize a 2D float32 array [rows, cols] into (scales[rows], int8[rows, cols])."""
     arr = np.asarray(matrix_f32, dtype=np.float32)
-    assert arr.ndim == 2, f"expected 2D matrix, got shape {arr.shape}"
+    if not (arr.ndim == 2):
+        raise AssertionError(f"expected 2D matrix, got shape {arr.shape}")
     row_max = np.max(np.abs(arr), axis=1)
     scales = np.where(row_max > 0.0, row_max / INT8_MAX, 1.0).astype("<f4")
     quantized = np.clip(np.rint(arr / scales[:, None]), -INT8_MAX, INT8_MAX).astype(np.int8)
     return scales, quantized
 
 
-def write_v2_from_tensors(out_path, vocab, layers, heads, embd, context, codepoints, tensors, flags=0, self_norm_logz=None):
-    """Write PKSM0002 given ordered tensors (2D matrices quantized per-row INT8, 1D kept FP32)."""
+def write_v2_from_tensors(out_path, vocab, layers, heads, embd, context, codepoints, tensors, flags=0, self_norm_logz=None, q4=False):
+    """Write PKSM0002 (INT8) or PKSM0003 (Group-32 INT4 transformer layers, INT8 tokenEmbedding)."""
     if self_norm_logz is not None:
         flags |= FLAG_SELF_NORMALIZED
+    if q4 and embd % 32 != 0:
+        raise ValueError(f"PKSM0003 requires embd % 32 == 0, got {embd}")
     with Path(out_path).open("wb") as out:
-        out.write(MAGIC_V2)
+        out.write(MAGIC_V3 if q4 else MAGIC_V2)
         out.write(struct.pack("<6I", vocab, layers, heads, embd, context, flags))
         out.write(np.asarray(codepoints, dtype="<u4").tobytes())
+        first_matrix = True
         for is_matrix, arr in tensors:
             if is_matrix:
-                scales, q = quantize_per_row_int8(arr)
-                out.write(scales.tobytes())
-                out.write(q.tobytes())
+                if q4 and not first_matrix:
+                    out.write(pack_q4_g32(arr))
+                else:
+                    scales, q = quantize_per_row_int8(arr)
+                    out.write(scales.tobytes())
+                    out.write(q.tobytes())
+                first_matrix = False
             else:
                 out.write(np.asarray(arr, dtype="<f4").tobytes())
         if (flags & FLAG_SELF_NORMALIZED) != 0:
@@ -96,7 +130,8 @@ def convert_v1_to_v2(in_path, out_path, flags=0):
         tensors.append((False, take_f16(embd)))
     tensors.append((False, take_f16(embd)))
     tensors.append((False, take_f16(embd)))
-    assert offset == len(blob), f"unexpected trailing bytes: {len(blob) - offset}"
+    if not (offset == len(blob)):
+        raise AssertionError(f"unexpected trailing bytes: {len(blob) - offset}")
 
     write_v2_from_tensors(out_path, vocab, layers, heads, embd, context, codepoints, tensors, flags=flags)
     in_mb = len(blob) / (1024 * 1024)
@@ -107,10 +142,12 @@ def convert_v1_to_v2(in_path, out_path, flags=0):
 def export_huggingface(model_dir, out_path, quant="fp16", flags=0, self_norm_logz=None, auto_self_norm=True):
     from transformers import BertTokenizerFast, GPT2LMHeadModel
 
-    model = GPT2LMHeadModel.from_pretrained(model_dir)
-    tokenizer = BertTokenizerFast.from_pretrained(model_dir)
+    source, revision = model_source(model_dir)
+    model = GPT2LMHeadModel.from_pretrained(source, revision=revision, local_files_only=True, trust_remote_code=False, use_safetensors=True)
+    tokenizer = BertTokenizerFast.from_pretrained(source, revision=revision, local_files_only=True, trust_remote_code=False)
     config = model.config
-    assert config.activation_function == "gelu_new" and config.tie_word_embeddings
+    if not (config.activation_function == "gelu_new" and config.tie_word_embeddings):
+        raise AssertionError("Failed check: config.activation_function == 'gelu_new' and config.tie_word_embeddings")
     vocab = [0] * config.vocab_size
     for token, idx in tokenizer.get_vocab().items():
         if len(token) == 1:
@@ -143,7 +180,7 @@ def export_huggingface(model_dir, out_path, quant="fp16", flags=0, self_norm_log
             out.write(np.asarray(vocab, dtype="<u4").tobytes())
             for name, _ in specs:
                 out.write(state[name].detach().float().numpy().astype("<f2").tobytes())
-    elif quant == "int8":
+    elif quant in ("int8", "q4"):
         if self_norm_logz is None and auto_self_norm:
             sn_path = Path(model_dir) / "self_norm.json"
             if sn_path.exists():
@@ -161,6 +198,7 @@ def export_huggingface(model_dir, out_path, quant="fp16", flags=0, self_norm_log
             tensors,
             flags=flags,
             self_norm_logz=self_norm_logz,
+            q4=(quant == "q4"),
         )
         if self_norm_logz is not None:
             print(f"self_norm logZ={self_norm_logz:.4f}")
@@ -170,10 +208,10 @@ def export_huggingface(model_dir, out_path, quant="fp16", flags=0, self_norm_log
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Export GPT-2 sentence model to PKSM0001 (FP16) or PKSM0002 (INT8)")
+    parser = argparse.ArgumentParser(description="Export GPT-2 sentence model to PKSM0001 (FP16), PKSM0002 (INT8), or PKSM0003 (Q4)")
     parser.add_argument("src", help="HuggingFace model dir, or PKSM0001 .bin when --convert-v1-to-v2 is set")
     parser.add_argument("out", help="destination sentence.bin path")
-    parser.add_argument("--quant", choices=("fp16", "int8"), default="fp16")
+    parser.add_argument("--quant", choices=("fp16", "int8", "q4"), default="fp16")
     parser.add_argument("--flags", type=int, default=0)
     parser.add_argument("--self-norm-logz", type=float, default=None, help="override logZ constant for PKSM0002 self-norm")
     parser.add_argument("--no-self-norm", action="store_true", help="ignore self_norm.json when exporting INT8")

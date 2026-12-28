@@ -35,7 +35,9 @@ NAMES = {"projectkey": "Project Key", "shanjie": "善解", "zeroc": "0c", "bopom
          "lingxi": "0c（靈犀注音）", "zingime": "晶晶", "vchewing": "唯音", "mcbopomofo": "小麥注音",
          "plainbopomofo": "簡單注音", "chewing": "超注音", "bpmhalf": "ㄅ半注音", "apple": "macOS 內建注音",
          "bopomola-chat": "善解（聊天設定）", "bopomola-formal": "善解（書面設定）", "taipo": "Taipo", "chiakey": "千秋",
-         "ruhi": "如喜", "gouge": "狗哥智慧輸入法", "zhiyin": "知音"}
+         "ruhi": "如喜", "gouge": "狗哥智慧輸入法", "zhiyin": "知音", "llavon": "拉風輸入法",
+         "vchewing-5.2.3": "唯音 5.2.3（原廠辭典）", "vchewing-5.2.3-pksm": "唯音 5.2.3 + Project Key DOTF",
+         "vchewing-5.2.3-sjtl": "唯音 5.2.3 + 善解 1.3.0 DOTF"}
 
 
 def name(s):
@@ -98,7 +100,8 @@ def main():
     systems = sorted((f.stem for f in a.results.glob("*.tsv")), key=lambda s: (s != "projectkey", s))
     out = {s: {r["id"]: r["output"] for r in read_tsv(a.results / f"{s}.tsv")} for s in systems}
     for s in systems:
-        assert set(out[s]) == {r["id"] for r in rows}, f"{s}: ids differ from the test set"
+        if not (set(out[s]) == {r["id"] for r in rows}):
+            raise AssertionError(f"{s}: ids differ from the test set")
     accepted = set()
     if a.adjudicated:
         for line in a.adjudicated.read_text(encoding="utf-8").splitlines():

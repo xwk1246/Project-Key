@@ -12,7 +12,7 @@
 brew install --cask koukeneko/tap/project-key
 ```
 
-### Windows 10 1903 以上（x64 或 ARM64）
+### Windows 10 1809 以上（x64 或 ARM64）
 
 執行[最新發行版](https://github.com/KoukeNeko/Project-Key/releases/latest)的 `ProjectKey-<版本>-windows-x64-setup.exe`（ARM64 電腦用 `arm64` 版），或以 Scoop 安裝：
 
@@ -20,6 +20,21 @@ brew install --cask koukeneko/tap/project-key
 scoop bucket add koukeneko https://github.com/KoukeNeko/scoop-bucket
 scoop install koukeneko/project-key
 ```
+
+安裝時需要管理員權限。完成後按 `Win`＋`空白鍵` 切換到 Project Key。
+
+#### Windows 安全性警告
+
+Windows 安裝檔目前沒有數位簽章，下載或執行時可能出現警告。請只從本專案的[發行頁](https://github.com/KoukeNeko/Project-Key/releases/latest)下載，並先核對檔案：
+
+```powershell
+Get-FileHash "$HOME\Downloads\ProjectKey-*-setup*.exe" | Format-List Path, Hash
+```
+
+找到你準備執行的檔案，將它的 `Hash` 與發行頁「Files · 檔案」表格的 SHA-256 比對，英文大小寫不影響結果。資料夾裡有多個安裝檔時會全部列出，請確認核對與執行的是同一個。兩者不同時，請勿執行，刪除檔案並重新下載。
+
+- **SmartScreen（Windows 已保護您的電腦）**　核對無誤後，按「其他資訊」，再按「仍要執行」。按鈕文字可能因 Windows 版本略有不同；公司或學校管理的電腦可能不提供這個選項。
+- **智慧型應用程式控制（Smart App Control，Windows 11）**　此功能可能直接封鎖未簽章的程式，而且[無法為單一程式設定例外](https://support.microsoft.com/zh-tw/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003)。改用 Scoop 安裝也可能遭到封鎖。不建議為了安裝 Project Key 關閉這項保護。
 
 ### Linux（Fcitx5）
 
@@ -42,7 +57,7 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 
 \* 0.12.2 起；更早的版本須自原始碼建置。sway、Hyprland、niri 等其他 Wayland 合成器與 X11 視窗管理員亦可使用，尚未逐一測試。
 
-Arch Linux 亦可下載[最新發行版](https://github.com/KoukeNeko/Project-Key/releases/latest)的 `.pkg.tar.zst`，openSUSE Leap 16.0 亦可下載其中的 `opensuse` `.rpm` 與 `fcitx5-projectkey-data` `.rpm`，以 `sudo zypper install --allow-unsigned-rpm --recommends` 一併安裝；此方式不設定輸入法框架，須另於 `~/.i18n` 加入 `export INPUT_METHOD=fcitx5`，GNOME 另加 `export GTK_IM_MODULE=fcitx`、`export QT_IM_MODULE=fcitx`、`export XMODIFIERS=@im=fcitx`，並在 `~/.config/fcitx5/config` 加入 `[Behavior/DisabledAddons]` 與 `0=ibusfrontend`（Leap 16.0 的 GNOME Shell 經 IBus 收到組字即當掉），再重新登入。手動設定 apt、dnf 或 Homebrew 請參閱 [Linux 進階安裝](https://github.com/KoukeNeko/Project-Key/wiki/Linux-Desktop-Guide)。
+Arch Linux 亦可下載[最新發行版](https://github.com/KoukeNeko/Project-Key/releases/latest)的 `.pkg.tar.zst`，openSUSE Leap 16.0 亦可下載其中的 `opensuse` `.rpm` 與 `fcitx5-projectkey-data` `.rpm`，以 `sudo zypper install --allow-unsigned-rpm --recommends` 一併安裝；此方式不設定輸入法框架，須另於 `~/.i18n` 加入 `export INPUT_METHOD=fcitx5`，GNOME 另加 `export GTK_IM_MODULE=fcitx`、`export QT_IM_MODULE=fcitx`、`export XMODIFIERS=@im=fcitx`，並在 `~/.config/fcitx5/config` 加入 `[Behavior/DisabledAddons]` 與 `0=ibusfrontend`（Leap 16.0 的 GNOME Shell 經 IBus 收到組字即當掉），再重新登入。手動設定 apt、dnf 或 Homebrew 請參閱 [Linux 進階安裝](https://koukeneko.github.io/Project-Key/wiki/linux-desktop-guide.html)。
 
 #### Gentoo（Portage）
 
@@ -75,7 +90,7 @@ iOS 版尚無可用版本。[原始碼建置說明](../platforms/ios/README.md)�
 | 平台 | 系統需求 | 建置指令 | 需要工具 |
 |---|---|---|---|
 | **macOS** | macOS 13+（Apple 晶片） | `platforms/macos/build.sh`，再 `platforms/macos/install.sh` | Xcode / Command Line Tools、CMake |
-| **Windows** | Windows 10 1903 以上（x64 / ARM64） | `platforms\windows\build.ps1`，再 `platforms\windows\install.ps1` | Visual Studio 2026、.NET 10 SDK、uv |
+| **Windows** | Windows 10 1809 以上（x64 / ARM64） | `platforms\windows\build.ps1`，再 `platforms\windows\install.ps1` | Visual Studio 2026、.NET 10 SDK、uv |
 | **Linux** | Fcitx5（見上方表格） | `platforms/linux/build.sh`，再 `sudo cmake --install platforms/linux/build` | CMake、Ninja、Fcitx5／Qt／GTK 開發檔 |
 | **iOS（開發中）** | iOS 17+（大千與拼音） | `platforms/ios/build.sh` | Xcode、XcodeGen |
 
@@ -94,10 +109,10 @@ tests/corpus/       評測語料
 distribution/       發行說明
 ```
 
-更多技術細節請見 **[Project Key Wiki](https://github.com/KoukeNeko/Project-Key/wiki)**：
-- [輸入方式與組字規則](https://github.com/KoukeNeko/Project-Key/wiki/Input-Methods)
-- [完整按鍵表](https://github.com/KoukeNeko/Project-Key/wiki/Keybindings)
-- [設定、隱私與本機資料](https://github.com/KoukeNeko/Project-Key/wiki/Settings-and-Privacy)
-- [架構與上下文模型](https://github.com/KoukeNeko/Project-Key/wiki/Architecture-and-Models)
-- [Linux 桌面整合與進階安裝](https://github.com/KoukeNeko/Project-Key/wiki/Linux-Desktop-Guide)
-- [macOS 與 Windows 平台細節](https://github.com/KoukeNeko/Project-Key/wiki/Windows-and-macOS-Notes)
+更多技術細節請見 **[Project Key Wiki](https://koukeneko.github.io/Project-Key/wiki/)**：
+- [輸入方式與組字規則](https://koukeneko.github.io/Project-Key/wiki/input-methods.html)
+- [完整按鍵表](https://koukeneko.github.io/Project-Key/wiki/keybindings.html)
+- [設定、隱私與本機資料](https://koukeneko.github.io/Project-Key/wiki/settings-and-privacy.html)
+- [架構與上下文模型](https://koukeneko.github.io/Project-Key/wiki/engine.html)
+- [Linux 桌面整合與進階安裝](https://koukeneko.github.io/Project-Key/wiki/linux-desktop-guide.html)
+- [macOS 與 Windows 平台細節](https://koukeneko.github.io/Project-Key/wiki/platforms.html)

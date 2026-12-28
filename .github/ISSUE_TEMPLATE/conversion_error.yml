@@ -1,0 +1,49 @@
+name: 選字錯誤
+description: 候選排序、斷詞或讀音轉換錯誤
+labels: [bug]
+body:
+  - type: dropdown
+    id: input-mode
+    attributes:
+      label: 輸入方式
+      options:
+        - 注音
+        - 拼音
+        - 雙拼
+        - 日文
+    validations:
+      required: true
+  - type: input
+    id: layout
+    attributes:
+      label: 鍵盤排列或方案
+      placeholder: 大千、許氏、漢語拼音、微軟雙拼…
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Project Key 版本
+      placeholder: v0.20.1
+    validations:
+      required: true
+  - type: textarea
+    id: case
+    attributes:
+      label: 按鍵與結果
+      placeholder: |
+        按鍵：ㄨㄛˇㄇㄣ˙ㄅㄚˇㄐㄧㄡˋ˙ㄉㄜㄔㄥˊㄕˋ
+        目前：我們把舊的城市
+        預期：我們把舊的程式
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 游標前的文字
+      description: 選字會參考游標前的內容。
+  - type: textarea
+    id: settings
+    attributes:
+      label: 相關設定
+      description: 省略聲調、注音順序容錯、近似音、簡拼、ㄅ半模式等有開啟的選項。

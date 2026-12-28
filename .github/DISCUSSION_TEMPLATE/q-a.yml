@@ -1,0 +1,51 @@
+title: "[問題] "
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台
+      options:
+        - macOS
+        - Windows
+        - Linux（Fcitx5）
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Project Key 版本
+      placeholder: v0.20.1
+    validations:
+      required: true
+  - type: dropdown
+    id: input-mode
+    attributes:
+      label: 輸入方式
+      multiple: true
+      options:
+        - 注音
+        - 拼音
+        - 雙拼
+        - 日文
+        - 語音輸入
+        - 其他
+  - type: input
+    id: app
+    attributes:
+      label: 發生的應用程式
+      placeholder: Chrome、Word、終端機…
+  - type: textarea
+    id: question
+    attributes:
+      label: 問題
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 按鍵與結果
+      description: 選字錯誤請附上按鍵順序、目前結果與預期結果。
+      placeholder: |
+        按鍵：ㄨㄛˇㄇㄣ˙ㄅㄚˇㄐㄧㄡˋ˙ㄉㄜㄔㄥˊㄕˋ
+        目前：我們把舊的城市
+        預期：我們把舊的程式

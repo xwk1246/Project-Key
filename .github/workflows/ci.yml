@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  issues: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -17,7 +18,12 @@ concurrency:
 jobs:
   # Builds the input method and runs the engine, IMK controller and --selftest checks.
   macos:
-    runs-on: macos-26  # NSGlassEffectView needs the macOS 26 SDK
+    # NSGlassEffectView needs the macOS 26 SDK. The repository variable MACOS_RUNNER picks a
+    # self-hosted runner instead; unset, or for another fork's pull request, macos-26.
+    # Not a security boundary, as a fork can edit this file: approval of outside contributors' runs is.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.MACOS_RUNNER || 'macos-26' }}
+    env:
+      PROJECTKEY_SIGN_IDENTITY: '-'  # ad-hoc as on macos-26, never a certificate in a self-hosted keychain
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 tools/fetch-contributors.py
@@ -42,10 +48,17 @@ jobs:
           name: macos
           path: ProjectKey-macos.zip
           retention-days: 14
+      # A self-hosted runner keeps its workspace, and these copies share the installed app's bundle ID.
+      - name: Unregister and remove the built apps
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+          find platforms/macos/build dist-macos -name '*.app' -exec "$lsregister" -u "$PWD/{}" \; || true
+          rm -rf platforms/macos/build dist-macos
 
   # Builds the app and keyboard for the iOS Simulator.
   ios:
-    runs-on: macos-26
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.MACOS_RUNNER || 'macos-26' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: platforms/ios/build.sh
@@ -77,10 +90,21 @@ jobs:
       # llama.cpp for the advanced model (core/engine/AdvancedModel.h), at LLAMA_RELEASE.
       - run: tools/fetch-llama.sh llama.cpp
         shell: bash
-      - run: platforms/windows/build.ps1
+      - run: |
+          $replay = $env:GITHUB_HEAD_REF -eq 'experiment/windows-refine-101'
+          platforms/windows/build.ps1 -RefineReplay:$replay
         shell: pwsh
         env:
           PROJECTKEY_LLAMA: ${{ github.workspace }}\llama.cpp
+      # Not on windows-11-arm, where no program can bring its window to the front (actions/runner-images#14049).
+      - name: Type through IMM32
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $dll = "$PWD\platforms\windows\build\out\ProjectKey.dll"
+          $register = Start-Process regsvr32.exe -ArgumentList '/s', "`"$dll`"" -Wait -PassThru
+          if ($register.ExitCode) { throw "regsvr32 failed with exit code $($register.ExitCode)" }
+          platforms\windows\build\obj\imm32test\ProjectKeyServer.exe
       - name: Package Windows artifact
         shell: pwsh
         run: |
@@ -103,6 +127,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 tools/settings-rules.py --check
+      - run: python3 tools/settings-search.py --check
+      - run: python3 tools/licenses.py --check
       - run: python3 tools/fetch-contributors.py
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -110,7 +136,7 @@ jobs:
       - run: platforms/linux/test-storage.sh
       - run: tools/bigram-trainer/fetch-models.sh
       # The dictionary every platform ships, against the faults that reached McBopomofo's users.
-      - run: python3 tools/check-dictionary.py tools/bigram-trainer/.cache/data.txt
+      - run: python3 tools/check-dictionary.py --punctuation tools/bigram-trainer/standard-punctuation.txt tools/bigram-trainer/.cache/data.txt
       # llama.cpp for the advanced model (core/engine/AdvancedModel.h), at LLAMA_RELEASE.
       - run: tools/fetch-llama.sh llama.cpp
       - run: platforms/linux/test.sh

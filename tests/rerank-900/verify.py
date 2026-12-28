@@ -12,18 +12,20 @@ models = Path('/usr/share/fcitx5/projectkey')
 mcb = root / 'platforms/linux/build/mcbopomofo'
 decoder = root / 'core/engine/model/LatticeDecoder.cpp'
 exe = build / 'verify'
-subprocess.run(['sha256sum', '-c', 'models.sha256'], cwd=here, check=True)
+subprocess.run(['/usr/bin/sha256sum', '-c', 'models.sha256'], cwd=here, check=True)
 objects = ('replay Lexicon Bigram CharModel SentenceModel PersonalModel UserChoices MixedWords '
            'InputMacro Composer GridComposer ZhuyinComposer Reading PinyinIndex PinyinComposer JapaneseComposer').split()
 libs = ['libMcBopomofoLMLib.a', 'Mandarin/libMandarinLib.a', 'gramambular2/libgramambular2_lib.a']
-subprocess.run(['c++', '-std=c++20', '-O3', '-pthread', '-Icore/engine', '-I'+str(mcb/'Source/Engine'),
+subprocess.run(['/usr/bin/c++', '-std=c++20', '-O3', '-pthread', '-Icore/engine', '-I'+str(mcb/'Source/Engine'),
                 str(decoder), *[x+'.o' for x in objects], *[str(mcb/x) for x in libs], '-o', exe], cwd=build, check=True)
 
 with (here/'results.tsv').open() as f:
     rows = list(csv.reader(f, delimiter='\t', quoting=csv.QUOTE_NONE))[1:]
-assert len(rows) == 1800 and len({r[3] for r in rows}) == 900
+if not (len(rows) == 1800 and len({r[3] for r in rows}) == 900):
+    raise AssertionError('Failed check: len(rows) == 1800 and len({r[3] for r in rows}) == 900')
 inputs = {r[0]: r[4] for r in rows}
-assert len(inputs) == 900
+if not (len(inputs) == 900):
+    raise AssertionError('Failed check: len(inputs) == 900')
 inputs['control'] = 'ㄏㄡˋ ㄒㄩㄢˇ ㄗˋ ㄔㄨㄤ ㄎㄡˇ'
 
 
@@ -36,15 +38,18 @@ def replay(chunk):
 with concurrent.futures.ThreadPoolExecutor(8) as pool:
     batches = pool.map(replay, [list(inputs)[i::8] for i in range(8)])
     output = {(k,m): (keys,base,text) for batch in batches for k,m,keys,base,text in batch}
-assert len(output) == 1802
+if not (len(output) == 1802):
+    raise AssertionError('Failed check: len(output) == 1802')
 for mode in ('拼音','注音'):
-    assert output['control',mode][-1] == '候選字窗口'
+    if not (output['control',mode][-1] == '候選字窗口'):
+        raise AssertionError("Failed check: output['control', mode][-1] == '候選字窗口'")
 with (here/'verified.tsv').open('w') as f:
     writer = csv.writer(f, delimiter='\t', lineterminator='\n', quoting=csv.QUOTE_NONE)
     writer.writerow('編號 題組 輸入 原句 自動注音 按鍵 重排前 修正前 修正後 變化'.split())
     for k,group,mode,target,reading,_,keys,base,_,prev,*_rest in rows:
         actual, initial, text = output[k,mode]
-        assert (actual,initial) == (keys,base), (k, mode)
+        if not ((actual,initial) == (keys,base)):
+            raise AssertionError((k, mode))
         change = '不變' if prev == text else '改對' if text == target else '退步' if prev == target else '皆未命中'
         writer.writerow([k,group,mode,target,reading,keys,base,prev,text,change])
 for mode in ('拼音','注音'):
@@ -52,5 +57,5 @@ for mode in ('拼音','注音'):
     print(mode, '修正前', sum(r[3] == r[9] for r in sample),
           '修正後', sum(r[3] == output[r[0],mode][-1] for r in sample))
     for r in sample:
-        if r[9] == r[3]:
-            assert output[r[0],mode][-1] == r[3], r[0]
+        if r[9] == r[3] and output[r[0], mode][-1] != r[3]:
+            raise AssertionError(r[0])

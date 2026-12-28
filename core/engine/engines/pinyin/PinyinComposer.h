@@ -17,8 +17,8 @@
 #include "model/PersonalModel.h"
 #include "model/SentenceModel.h"
 #include "model/UserChoices.h"
-#include "engines/pinyin/PinyinIndex.h"
-#include "engines/pinyin/Reading.h"
+#include "model/PinyinIndex.h"
+#include "model/Reading.h"
 #include "UserOverrideModel.h"
 
 namespace ProjectKey {
@@ -64,6 +64,7 @@ class PinyinComposer final : public IComposer {
   void setTextBefore(const std::string& text) override;
   void clear() override;
   void setSentenceModel(std::shared_ptr<const SentenceModel> sentences) override;
+  void setBidirectionalModel(std::shared_ptr<const SentenceModel> bidirectional) override;
   void setDeferredRerank(bool deferred) override { decoder_.setDeferredRerank(deferred); }
   void setOpenWord(bool openWord) override { openWord_ = openWord; }
   bool refinePending() const override { return decoder_.refinePending(); }
@@ -107,6 +108,7 @@ class PinyinComposer final : public IComposer {
     std::string text;
     std::string reading;
     std::vector<size_t> sylEnds;  // atom end offsets for each syllable in the locked word
+    bool isMacro = false;
   };
 
   struct SyllableSpan {
@@ -128,6 +130,7 @@ class PinyinComposer final : public IComposer {
     std::vector<size_t> syllableEnds;
     bool isSpecial = false;
     bool isFuzzy = false;
+    bool isMacro = false;
   };
 
   struct UndoEntry {
@@ -159,6 +162,7 @@ class PinyinComposer final : public IComposer {
   std::shared_ptr<McBopomofo::UserOverrideModel> userModel_;
   std::shared_ptr<UserChoices> userChoices_;
   std::shared_ptr<const SentenceModel> sentences_;
+  std::shared_ptr<const SentenceModel> bidirectional_;
   LatticeDecoder decoder_;
 
   bool abbreviated_;

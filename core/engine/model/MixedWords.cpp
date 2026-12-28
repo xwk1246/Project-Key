@@ -5,7 +5,7 @@
 #include <fstream>
 #include <sstream>
 
-#include "engines/pinyin/Reading.h"
+#include "model/Reading.h"
 #include "common/Utf8.h"
 
 namespace ProjectKey {
@@ -119,6 +119,14 @@ void MixedWords::seedDefaults() {
   for (const CaseEntry& entry : kDefaultCases) {
     officialCases_[NormalizeLatin(entry.latin)] = entry.display;
   }
+  rebuildOfficialKeyIndex();
+}
+
+void MixedWords::rebuildOfficialKeyIndex() {
+  sortedOfficialKeys_.clear();
+  sortedOfficialKeys_.reserve(officialCases_.size());
+  for (const auto& [key, _] : officialCases_) sortedOfficialKeys_.push_back(key);
+  std::sort(sortedOfficialKeys_.begin(), sortedOfficialKeys_.end());
 }
 
 bool MixedWords::loadFile(const std::string& path) {
@@ -160,9 +168,12 @@ bool MixedWords::load(const std::string& path) {
     for (const auto& file : files) {
       if (loadFile(Utf8(file))) loaded = true;
     }
+    if (loaded) rebuildOfficialKeyIndex();
     return loaded;
   }
-  return loadFile(path);
+  bool loaded = loadFile(path);
+  if (loaded) rebuildOfficialKeyIndex();
+  return loaded;
 }
 
 std::optional<std::string> MixedWords::officialCase(const std::string& latin) const {
@@ -200,6 +211,13 @@ std::vector<std::string> MixedWords::pinyinMatches(Romanization layout, const st
 bool MixedWords::hasPrefix(const std::string& latinPrefix) const {
   std::string key = NormalizeLatin(latinPrefix);
   return !key.empty() && prefixes_.count(key) > 0;
+}
+
+bool MixedWords::hasOfficialCasePrefix(const std::string& latinPrefix) const {
+  std::string key = NormalizeLatin(latinPrefix);
+  if (key.empty() || key.size() != latinPrefix.size()) return false;
+  auto it = std::lower_bound(sortedOfficialKeys_.begin(), sortedOfficialKeys_.end(), key);
+  return it != sortedOfficialKeys_.end() && it->starts_with(key);
 }
 
 std::optional<std::string> MixedWords::ResolveEnglish(

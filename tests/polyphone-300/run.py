@@ -5,9 +5,10 @@ from pathlib import Path
 import collections, concurrent.futures, csv, re, subprocess, sys
 
 here = Path(__file__).resolve().parent
-exe, patched = Path(sys.argv[1]), Path(sys.argv[2])
+exe, patched = Path(sys.argv[1]).resolve(strict=True), Path(sys.argv[2])
 models = Path('/usr/share/fcitx5/projectkey')
-assert (models/'models-version.txt').read_text().strip() == '2026-12-11'
+if not ((models/'models-version.txt').read_text().strip() == '2026-12-11'):
+    raise AssertionError("Failed check: (models / 'models-version.txt').read_text().strip() == '2026-12-11'")
 
 score = {}  # (讀音, 字) -> 分數
 for line in (models/'data.txt').read_text().splitlines():
@@ -18,18 +19,22 @@ for line in (models/'data.txt').read_text().splitlines():
 rows = {}
 for author in ('gemini', 'gpt63', 'opus'):
     lines = (here/f'{author}.tsv').read_text().splitlines()
-    assert [l[0] for l in lines] == ['A']*50 + ['B']*25 + ['C']*25, author
+    if not ([l[0] for l in lines] == ['A']*50 + ['B']*25 + ['C']*25):
+        raise AssertionError(author)
     for i, line in enumerate(lines, 1):
         group, text, target, reading = line.split('\t')
         syllables = reading.split(' ')
-        assert re.fullmatch('[一-鿿]{8,22}', text) and target in text, (author, i, text)
-        assert len(syllables) == len(text), (author, i, text)
+        if not (re.fullmatch('[一-鿿]{8,22}', text) and target in text):
+            raise AssertionError((author, i, text))
+        if not (len(syllables) == len(text)):
+            raise AssertionError((author, i, text))
         for syllable, char in zip(syllables, text):
             # 詞典沒有這個單字讀音時照樣回放，列出來供人工核對標音
             if (syllable, char) not in score:
                 print('詞典無此單字讀音', f'{author}-{i:03}', text, char, syllable)
         rows[f'{author}-{i:03}'] = [group, target, score.get((syllables[text.index(target)], target), '無'), text, reading]
-assert len({r[3] for r in rows.values()}) == 300
+if not (len({r[3] for r in rows.values()}) == 300):
+    raise AssertionError('Failed check: len({r[3] for r in rows.values()}) == 300')
 
 
 def replay(job):
@@ -44,7 +49,8 @@ with concurrent.futures.ThreadPoolExecutor(8) as pool:
     for directory, lines in pool.map(replay, [(d, list(rows)[i::4]) for d in (models, patched) for i in range(4)]):
         for k, mode, keys, _, text in lines:
             answers[directory][k, mode] = keys, text
-assert len(answers[models]) == len(answers[patched]) == 600
+if not (len(answers[models]) == len(answers[patched]) == 600):
+    raise AssertionError('Failed check: len(answers[models]) == len(answers[patched]) == 600')
 
 out = []
 for k, (group, target, weight, text, reading) in rows.items():

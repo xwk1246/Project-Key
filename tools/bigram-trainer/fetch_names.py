@@ -12,6 +12,10 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from https_download import download
 
 HAN = re.compile(r"[一-鿿]{2,8}")
 ORDER = ("zh-tw", "zh-hant", "zh-hk", "zh")
@@ -60,7 +64,7 @@ def ask(where, langs=ORDER, predicate="rdfs:label"):
     for attempt in range(4):
         try:
             request = urllib.request.Request(url, headers={"User-Agent": "corpus-fetch/1.0"})
-            return json.load(urllib.request.urlopen(request, timeout=120))["results"]["bindings"]
+            return json.load(download(request, timeout=120))["results"]["bindings"]
         except Exception as error:
             print(where, error, file=sys.stderr)
             time.sleep(20 * (attempt + 1))

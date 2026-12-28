@@ -4,6 +4,7 @@
 - tools/check-dictionary.py (--reported, --rejected)
 - tools/bigram-trainer/{reported,rejected}-terms.tsv and split English/mixed-words validation
 """
+import contextlib
 import importlib.util
 import subprocess
 import sys
@@ -99,6 +100,23 @@ class DictionaryPipelineTests(unittest.TestCase):
             rej_faults = cd.check_rejected(rej, rows)
             self.assertEqual(len(rep_faults), 2)
             self.assertEqual(len(rej_faults), 2)
+
+    def test_check_dictionary_punctuation_order(self):
+        sys.path.insert(0, str(ROOT / "tools/bigram-trainer"))
+        import supplement
+        cd = load_check_dictionary()
+        upstream = "_punctuation_Standard_< ， 0.0\n_punctuation_Standard_< ︿ 0.0\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            marks, base = Path(tmp) / "marks.txt", Path(tmp) / "base.txt"
+            marks.write_text("# order\n_punctuation_Standard_< ， 0.0\n_punctuation_Standard_< \u3000 0.0\n", encoding="utf-8")
+            base.write_text(SAMPLE_DATA + upstream, encoding="utf-8")
+            for order, faults in (((marks, base), 0), ((base, marks), 1)):
+                merged = Path(tmp) / "merged.txt"
+                with merged.open("w", encoding="utf-8", newline="\n") as out, contextlib.redirect_stdout(out):
+                    supplement.merge(order[0], order[1:])
+                self.assertEqual(len(cd.check_punctuation(marks, merged)), faults)
+            marks.write_text("# empty\n", encoding="utf-8")
+            self.assertEqual(len(cd.check_punctuation(marks, merged)), 1)
 
     def test_real_curated_tables(self):
         cd = load_check_dictionary()

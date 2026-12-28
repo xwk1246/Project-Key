@@ -20,8 +20,8 @@ class BlackBear {
   // Whether the encoder file (UTF-8 path) is BlackBear's rather than another model's.
   static bool Recognizes(const std::string& encoderPath);
   // The model in folder dir (UTF-8): kFileName and kEncoderFileName of SpeechModel. nullptr if they
-  // cannot be read.
-  static std::unique_ptr<BlackBear> Load(const std::string& dir, int threads);
+  // cannot be read. abandoned(data), asked throughout a transcription, ends it early once true; drop what it returns then.
+  static std::unique_ptr<BlackBear> Load(const std::string& dir, int threads, bool (*abandoned)(void*) = nullptr, void* data = nullptr);
 
   // What was said in 16 kHz mono samples from -1 to 1; words, the user's own, bias the spelling.
   // Empty when nothing was said. One call at a time.

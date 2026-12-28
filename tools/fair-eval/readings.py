@@ -26,7 +26,6 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "corpus-evaluator"))
 sys.dont_write_bytecode = True
-import moe  # noqa: E402
 import annotate as mcb  # noqa: E402  (tools/corpus-evaluator/annotate.py)
 
 MAX_WORD = 8
@@ -91,7 +90,8 @@ def propose(rows, table, lexicon):
     for r in rows:
         s = r["sentence"]
         za = mcb.annotate(s, *lexicon)[0].split()
-        assert len(za) == len(s), (r["id"], s, za)
+        if not (len(za) == len(s)):
+            raise AssertionError((r["id"], s, za))
         syls, open_, poly = [], [], {}
         for i, (ch, a_syl, allowed) in enumerate(zip(s, za, options(s, table))):
             counts["syllables"] += 1
@@ -173,6 +173,8 @@ def write_testset(path, rows, zhuyin):
 
 
 def main():
+    import moe
+
     p = argparse.ArgumentParser()
     p.add_argument("mode", choices=["propose", "agree", "apply"])
     p.add_argument("rows", type=Path)
@@ -188,7 +190,8 @@ def main():
     table = moe.load(*a.moe)
     rows = read_rows(a.rows)
     by_sentence = {r["sentence"]: r for r in rows}
-    assert len(by_sentence) == len(rows), "sentences must be unique"
+    if not (len(by_sentence) == len(rows)):
+        raise AssertionError("sentences must be unique")
 
     if a.mode == "propose":
         out, counts = propose(rows, table, mcb.load_lexicon(mcb.fetch_data()))
@@ -236,7 +239,8 @@ def main():
     print(f"{len(swaps)} spans read as the 簡編本 reads them")
     for s, syls in final.items():  # the proposal's own syllables too
         bad = [i for i, syl in enumerate(syls) if syl not in listed(s, i, table)]
-        assert not bad, (s, bad, syls)
+        if bad:
+            raise AssertionError((s, bad, syls))
     lexicon = mcb.load_lexicon(mcb.fetch_data())
     typed = {s: typed_form(final[s], s, mcb.annotate(s, *lexicon)[0].split(), table) for s in by_sentence}
     manifest_path = a.out.with_name("MANIFEST")

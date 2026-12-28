@@ -2,6 +2,7 @@
 // the Fcitx5 addon on Linux): hosts llama.cpp, mtmd and ggml outside the input method process so ProjectKey
 // pays zero memory when dictation is off, and releases all model memory back to the OS as soon as dictation
 // is turned off or the IME exits.
+#include <poll.h>
 #include <signal.h>
 #include <unistd.h>
 
@@ -29,8 +30,13 @@ int main(int argc, char* argv[]) {
   std::string dir = argv[1];
   int threads = std::clamp(std::atoi(argv[2]), 1, 16);
 
+  // A request that comes while another is transcribed takes its place (SpeechIPC::Ask), as does the end of them all.
+  auto superseded = [] {
+    pollfd input{STDIN_FILENO, POLLIN, 0};
+    return poll(&input, 1, 0) > 0;
+  };
   ProjectKey::SpeechModel model;
-  if (!model.load(dir, threads) || model.sampleRate() <= 0) {
+  if (!model.load(dir, threads, superseded) || model.sampleRate() <= 0) {
     ProjectKey::SpeechIPC::WriteI32(outFd, 0);
     close(outFd);
     return 1;

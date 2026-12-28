@@ -1,0 +1,33 @@
+name: 功能建議
+description: 新功能或現有功能的改進
+title: "[功能建議] "
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台
+      multiple: true
+      options:
+        - 全部
+        - macOS
+        - Windows
+        - Linux（Fcitx5）
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用情境
+      description: 目前怎麼做、哪裡不方便。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建議做法
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: 參考
+      description: 其他輸入法的做法、截圖或連結。

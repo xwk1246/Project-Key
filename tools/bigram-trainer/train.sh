@@ -57,12 +57,14 @@ python3 -I supplement.py merge "$DATA" "$CACHE/chewing.txt" > "$CACHE/data-chewi
 python3 -I supplement.py mined "$CACHE/data-chewing.txt" "$CACHE/candidates.tsv" > "$CACHE/mined.txt"
 python3 -I supplement.py merge "$CACHE/data-chewing.txt" "$CACHE/mined.txt" > "$CACHE/data-mined.txt"
 python3 -I supplement.py places "$CACHE/data-mined.txt" "$CACHE/roads.csv" > "$CACHE/places.txt"
-python3 -I supplement.py merge "$CACHE/data-mined.txt" "$CACHE/places.txt" > "$CACHE/data-places.txt"
+# Put preferred candidates first. The lexicon keeps the first occurrence of each symbol.
+python3 -I supplement.py merge standard-punctuation.txt "$CACHE/data-mined.txt" "$CACHE/places.txt" > "$CACHE/data-places.txt"
 # Last, on McBopomofo's scores for single characters: a second run would lower them again.
 python3 -I supplement.py readings "$CACHE/data-places.txt" "$DATA" reading-shares.tsv > "$CACHE/data-readings.txt"
-python3 -I supplement.py curated "$CACHE/data-readings.txt" reported-terms.tsv rejected-terms.tsv > "$CACHE/data.txt"
+python3 -I supplement.py curated "$CACHE/data-readings.txt" reported-terms.tsv rejected-terms.tsv > "$CACHE/data-curated.txt"
 wc -l "$CACHE/chewing.txt" "$CACHE/mined.txt" "$CACHE/places.txt"
-python3 -I ../check-dictionary.py --reported reported-terms.tsv --rejected rejected-terms.tsv "$CACHE/data.txt"
+python3 -I ../check-dictionary.py --reported reported-terms.tsv --rejected rejected-terms.tsv --punctuation standard-punctuation.txt "$CACHE/data-curated.txt"
+mv "$CACHE/data-curated.txt" "$CACHE/data.txt"  # only once it passed: the builds take whatever is there
 "$CACHE/train" "$CACHE/data.txt" "$MIN_COUNT" "$CACHE/bigram.bin" < "$TEXT"
 "$CACHE/chars" "$CHAR_MIN_COUNT" "$CACHE/chars.bin" < "$TEXT"
 date +%F > "$CACHE/models-version.txt"  # what the settings window shows, as fetch-models.sh records a release

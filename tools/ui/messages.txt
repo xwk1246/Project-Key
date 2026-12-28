@@ -37,6 +37,21 @@ Fcitx5 沒有執行|Fcitx5 is not running|Fcitx5 が起動していません
 應用程式|Applications|アプリ
 記住各 App 的輸入狀態|Remember input settings per app|アプリごとに入力状態を記憶
 切回 App 時恢復輸入語言、繁簡及全半形狀態|Restore language, Chinese script and character width when returning to an app|アプリに戻ると入力言語、繁体字・簡体字、全角・半角を復元します
+遊戲模式（Alpha）|Game mode (Alpha)|ゲームモード（α）
+在遊戲中停用輸入法，僅於聊天時恢復。此功能仍在 Alpha 測試階段，部分遊戲可能偵測有誤。|Turns the input method off in games, except while you chat. This feature is in alpha and may misdetect some games.|ゲーム中は入力を停止し、チャット中のみ再開します。アルファ版のため、一部のゲームでは正しく判定できない場合があります。
+按下遊戲的聊天鍵後開始輸入，按 Enter 傳送或按 Esc 取消後結束。單按右 Shift 也可開始或結束輸入。|Press the game’s chat key to start typing; Enter or Esc stops it. You can also tap right Shift to start or stop.|ゲームのチャットキーを押すと入力を開始し、Enter で送信するか Esc で取り消すと終了します。右 Shift の単独押しでも開始・終了できます。
+遊戲|Games|ゲーム
+加入遊戲…|Add game…|ゲームを追加…
+執行過的遊戲會自動列於此處。若遊戲未自動列出，請按「加入遊戲…」並選擇其執行檔。|Games you have run are listed here automatically. If a game is missing, choose Add game… and select its program file.|実行したゲームは自動的にここに表示されます。表示されないゲームは「ゲームを追加…」から実行ファイルを選択してください。
+聊天鍵|Chat keys|チャットキー
+聊天鍵：%s|Chat keys: %s|チャットキー：%s
+尚未設定聊天鍵|No chat key yet|チャットキー未設定
+在遊戲中按下任一聊天鍵即啟用輸入法|Pressing any of these in the game turns the input method on|ゲーム中にいずれかを押すと入力を開始します
+其他按鍵…|Other key…|ほかのキー…
+請按下按鍵（Esc 取消）|Press a key (Esc cancels)|キーを押してください（Esc で取り消し）
+不支援此按鍵，請改用其他按鍵|This key is not supported. Press another.|このキーは使用できません。別のキーを押してください
+從清單移除|Remove from the list|一覧から削除
+同時清除此遊戲的聊天鍵設定|Also clears the chat keys set for this game|このゲームのチャットキー設定も削除されます
 聚焦時顯示輸入模式|Show input mode on focus|フォーカス時に入力モードを表示
 切換視窗或點入輸入框時，顯示目前的輸入模式|Show the current mode when switching windows or entering a text field|ウィンドウや入力欄を切り替えるときに現在のモードを表示します
 日期|Dates|日付
@@ -95,7 +110,6 @@ Shift+Space 切換全形|Toggle width with Shift+Space|Shift+Space で全角・�
 選字行為|Candidate selection|候補選択
 選字起點|Selection starts at|選択開始位置
 選完跳到下一個可疑處|Jump to next possible error|次の誤り候補へ移動
-聯想詞|Predictions|予測候補
 操作方式|Controls|操作
 選字鍵|Selection keys|選択キー
 數字鍵盤選字|Select with keypad|テンキーで選択
@@ -119,6 +133,8 @@ Enter 鍵|Enter|Enter キー
 輸入時|While typing|入力時
 選字時|While selecting|選択時
 獨立輸入視窗|Separate input window|独立した入力ウィンドウ
+獨立輸入視窗縮放比例|Separate input window scale|独立した入力ウィンドウの拡大率
+調整獨立輸入視窗的顯示大小，不影響候選字視窗|Adjusts the display size of the separate input window without affecting the candidate window|候補ウィンドウに影響せず、独立した入力ウィンドウの表示サイズを調整します
 個人化學習|Personalized learning|個人学習
 記住選過的字|Remember selections|選択を記憶
 選字紀錄|Selection history|選択履歴
@@ -153,7 +169,9 @@ Space 選字　　Enter 送出　　單按 Shift 切換語言|Space: choose    E
 組字區顯示按下的雙拼鍵，不展開為漢語拼音|Show typed keys instead of expanded Pinyin|ピンインに展開せず、押したキーを表示します
 ㄨㄇ 成「我們」|Type ㄨㄇ for 我們|ㄨㄇ で「我們」を入力
 ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出|Include similar sounds such as ㄓ/ㄗ and ㄣ/ㄥ|ㄓ/ㄗ、ㄣ/ㄥ などの類似音も表示します
-中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub|Type English and mixed terms such as USB線, CP值 and GitHub in Chinese mode|中国語モードで英語や USB線、CP值、GitHub などを入力できます
+中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub。關閉後不自動辨識英文|Type English and mixed terms such as USB線, CP值 and GitHub in Chinese mode. When off, English is not recognized automatically.|中国語モードで英語や USB線、CP值、GitHub などを入力できます。オフの場合、英語は自動認識されません
+習慣手動切換中英時，可關閉「中英混打」|If you prefer to switch languages manually, turn off Mixed Chinese and English.|中国語と英語を手動で切り替える場合は、「中国語と英語の混在入力」をオフにします
+送出後重選注音詞（Shift+Backspace）|Reselect a committed Zhuyin word (Shift+Backspace)|確定した注音の単語を再選択（Shift+Backspace）
 中英間加空格|Space between Chinese and English|中英文の間にスペース
 關閉後，切換語言時會略過英文|Skip English when disabled|オフの場合は英語をスキップします
 切換英文與上次使用的語言。關閉 Shift 切換時可輪流切換所有語言|Switch between English and the previous language. Cycle through all languages if Shift switching is off.|英語と前の言語を切り替えます。Shift 切り替えがオフの場合は全言語を順番に切り替えます
@@ -164,16 +182,49 @@ Space 選字　　Enter 送出　　單按 Shift 切換語言|Space: choose    E
 單按回到上次使用的語言，連按可輪流切換已啟用的語言|Tap to return to the previous language. Tap repeatedly to cycle through enabled languages.|一度押すと前の言語に戻り、連打すると有効な言語を順に切り替えます
 繁體中文與簡體中文都啟用時可用|Requires both Traditional and Simplified Chinese.|繁体字と簡体字の両方を有効にしてください
 全形時英數與符號打成全形|Use full-width letters, numbers and symbols.|英数字と記号を全角で入力します
-中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形|Hold this key for full-width punctuation. With Ctrl selected, Shift produces half-width punctuation.|このキーで全角の句読点を入力します。Ctrl 選択時は Shift で半角になります
-半形標點|Half-width punctuation|半角の句読点
+中文模式下搭配標點鍵輸入中文標點；選 Ctrl 時，注音的 Shift+標點鍵輸入鍵面上的符號|Hold this key for Chinese punctuation. With Ctrl selected, Shift types the marks on the keycaps in Zhuyin.|このキーで中国語の句読点を入力します。Ctrl 選択時は注音の Shift でキーに印字された記号を入力します
+標點寬度|Punctuation width|句読点の幅
+中文模式的標點打成全形或半形；選「自訂」可逐個指定|Full-width or half-width marks in Chinese mode. Choose Custom to set each mark.|中国語モードの句読点を全角か半角で入力します。「カスタム」では記号ごとに選べます
+自訂標點寬度|Custom punctuation width|句読点の幅のカスタマイズ
+點標點切換：底色填滿是全形，只填左半是半形|Click a mark to switch it. A full box is full width; a box filled on the left half is half width.|記号をクリックして切り替えます。全体の塗りは全角、左半分の塗りは半角です
+標點|Punctuation marks|句読点類
+符號|Symbols|記号
+全部全形|All full width|すべて全角
+全部半形|All half width|すべて半角
+%s：全形|%s: full width|%s：全角
+%s：半形|%s: half width|%s：半角
+引號、書名號、頓號和刪節號沒有半形，一律是全形。|Quotation marks, title marks, enumeration commas and ellipses have no half-width form and stay full width.|かぎ括弧、二重山括弧、読点（、）、三点リーダーは半角がないため、常に全角です。
+標點組合鍵是 Ctrl，注音模式下 Shift+標點鍵打出 < > ? : ! "，全形或半形依此設定。|The punctuation modifier is Ctrl, so in Zhuyin mode Shift types < > ? : ! " in the width set here.|句読点の修飾キーが Ctrl のため、注音モードでは Shift で < > ? : ! " をここで設定した幅で入力します。
+標點組合鍵是 ⌃，注音模式下 ⇧ 加標點鍵打出 < > ? : ! "，全形或半形依此設定。|The punctuation modifier is ⌃, so in Zhuyin mode ⇧ types < > ? : ! " in the width set here.|句読点の修飾キーが ⌃ のため、注音モードでは ⇧ で < > ? : ! " をここで設定した幅で入力します。
+逗號|Comma|コンマ
+句號|Period|句点
+分號|Semicolon|セミコロン
+冒號|Colon|コロン
+問號|Question mark|疑問符
+驚嘆號|Exclamation mark|感嘆符
+括號|Parentheses|丸括弧
+At 符號|At sign|アットマーク
+井號|Number sign|番号記号
+錢號|Dollar sign|ドル記号
+百分號|Percent sign|パーセント記号
+And 符號|Ampersand|アンパサンド
+星號|Asterisk|アスタリスク
+加號|Plus sign|プラス記号
+等號|Equals sign|等号
+直線|Vertical bar|縦線
+波浪號|Tilde|チルダ
+底線|Underscore|アンダースコア
+角括號|Angle brackets|山括弧
+雙引號|Double quotation mark|二重引用符
+\ 鍵輸入反斜線|Type \ with the \ key|\ キーでバックスラッシュを入力
 用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」|Type ji3 in English and press Tab for 我, or kitte for 切手 with Japanese enabled.|英語で ji3 と入力し Tab で「我」に変換。日本語が有効なら kitte で「切手」に変換します
 中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選|Press Tab to convert hello to English in Chinese or Romaji mode. Zhuyin is also offered.|中国語・ローマ字モードで hello を Tab で英語に変換。注音も候補に表示します
 按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音|Hold to speak and release to insert. Double-tap for continuous recording.|押しながら話し、離すと入力します。連続録音は二度押しします
 開啟語音輸入時只用來錄音，App 收不到|While enabled, this key is reserved for recording.|有効時は録音専用キーになり、アプリには送信されません
-語音輸入使用的模型；可兩個都下載，切換後立即改用|Download both models and switch between them instantly.|両方のモデルをダウンロードしてすぐに切り替えられます
+依輸入模式自動選擇|Automatic by input mode|入力モードで自動選択
+自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。|Automatic uses BlackBear for Chinese and Qwen3-ASR for English and Japanese.|自動選択では中国語に台湾黒熊、英語と日本語に Qwen3-ASR を使います。
 開啟選字時，先選游標前或游標後的詞|Select the word before or after the cursor first.|カーソルの前後どちらの単語から選択するかを指定します
 選字後移到下一個可能選錯的字|Jump to the next possible error after selecting a candidate.|選択後に次の誤変換候補へ移動します
-送出後列出常接的詞，Shift 加數字選取|Show likely next words after committing. Select with Shift and a number.|確定後に予測候補を表示します。Shift と数字で選択します
 選字時用這些鍵選取；設為字母時，選字中按這些字母不會接著打字|These keys select candidates. Letter keys will not enter text during selection.|候補選択に使うキーです。選択中は指定した文字キーで入力できません
 打字時用數字鍵盤選候選列的字|Use the numeric keypad to select candidates while typing.|入力中はテンキーで候補を選択します
 在候選視窗上捲動時逐列移動|Scroll one row at a time in the candidate window.|候補ウィンドウで一行ずつスクロールします
@@ -299,6 +350,7 @@ Fcitx5 沒有回應，設定沒有改變。|Fcitx5 didn’t respond. Settings ar
 僅在本機產生。分享前請確認內容。|Generated locally. Review before sharing.|端末内で生成されます。共有前に内容を確認してください。
 無法複製|Copy failed|コピーできませんでした
 版本|Version|バージョン
+贊助 Project Key|Support Project Key|Project Key を支援
 隱私權政策|Privacy Policy|プライバシーポリシー
 授權|License|ライセンス
 引擎與詞庫|Engine and dictionaries|エンジンと辞書
@@ -411,7 +463,6 @@ Acrylic 透出後方視窗；Mica 與 Mica Alt 帶入桌布色調|Acrylic shows 
 多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換|Use Romaji, Zhuyin or kana to enter Japanese. Press ⇥ to correct the input mode.|ローマ字、注音、かなで日本語を入力。入力モードを間違えたら ⇥ で変換します
 用英文輸入 ji3，按 ⇥ 成「我」，開日文時 kitte 成「切手」|Type ji3 in English and press ⇥ for 我, or kitte for 切手 with Japanese enabled.|英語で ji3 と入力し ⇥ で「我」に変換。日本語が有効なら kitte で「切手」に変換します
 中文或日文（羅馬字）模式打的 hello 按 ⇥ 成英文，注音也列入候選|Press ⇥ to convert hello to English in Chinese or Romaji mode. Zhuyin is also offered.|中国語・ローマ字モードで hello を ⇥ で英語に変換。注音も候補に表示します
-送出後列出常接的詞，⇧ 加數字選取|Show likely next words after committing. Select with ⇧ and a number.|確定後に予測候補を表示します。⇧ と数字で選択します
 組字時用 ⇧+方向鍵加入自訂詞後的游標位置|Cursor position after adding a word with ⇧ and arrow keys.|⇧ と矢印で単語を追加した後のカーソル位置です
 選字時按 ⌦ 也會加入|Press ⌦ during selection to add a word here.|候補選択中に ⌦ でも追加できます
 已下載 |Downloaded: |ダウンロード済み：
@@ -441,7 +492,7 @@ Homebrew 從原始碼建置，約需幾分鐘…|Homebrew is building from sourc
 無法儲存：Fcitx5 沒有回應，設定沒有改變。|Couldn’t save. Fcitx5 didn’t respond. Settings are unchanged.|Fcitx5 が応答しないため、設定を保存できませんでした。
 清除所有打字統計？此操作無法復原。|Clear all typing statistics? This can’t be undone.|入力統計をすべて消去しますか？この操作は取り消せません。
 ⇧ Space 切換全形|Toggle character width with ⇧ Space|⇧ Space で全角・半角を切り替え
-中文模式下搭配標點鍵輸入全形標點；選 ⌃ 時，⇧ 加標點鍵輸入半形|Hold this key for full-width punctuation. With ⌃ selected, ⇧ produces half-width punctuation.|このキーで全角の句読点を入力します。⌃ 選択時は ⇧ で半角になります。
+中文模式下搭配標點鍵輸入中文標點；選 ⌃ 時，注音的 ⇧ 加標點鍵輸入鍵面上的符號|Hold this key for Chinese punctuation. With ⌃ selected, ⇧ types the marks on the keycaps in Zhuyin.|このキーで中国語の句読点を入力します。⌃ 選択時は注音の ⇧ でキーに印字された記号を入力します
 macOS 27.3 不支援直接拖進清單；請先在系統設定按「+」，再把右側圖示拖進選檔視窗，或按 ⌘⇧G 貼上路徑|On macOS 27.3, click + in System Settings, then drag the icon into the file dialog or press ⌘⇧G and paste the path.|macOS 27.3 ではシステム設定で「+」をクリックし、右のアイコンをファイル選択画面にドラッグするか、⌘⇧G でパスを貼り付けてください。
 若清單中找不到 Project Key，可直接將右側圖示拖進系統設定清單，或在 Finder 顯示|If Project Key is missing, drag the icon into the list in System Settings or reveal it in Finder.|Project Key が見つからない場合は、右のアイコンをシステム設定のリストにドラッグするか、Finder に表示してください。
 繁體中文輸入方式|Traditional Chinese input method|繁体字中国語の入力方式
@@ -457,6 +508,13 @@ macOS 27.3 不支援直接拖進清單；請先在系統設定按「+」，再�
 右 |Right |右
 關閉視窗|Close Window|ウインドウを閉じる
 結束 Project Key 設定|Quit Project Key Settings|Project Key 設定を終了
+編輯|Edit|編集
+還原|Undo|取り消す
+重做|Redo|やり直す
+剪下|Cut|カット
+拷貝|Copy|コピー
+貼上|Paste|ペースト
+全選|Select All|すべてを選択
 半形|Half width|半角
 按 Shift 切換|Press Shift to switch|Shift で切り替え
 學習紀錄|Learning History|学習履歴
@@ -470,6 +528,7 @@ macOS 27.3 不支援直接拖進清單；請先在系統設定按「+」，再�
 刪除|Delete|削除
 刪除符合項目…|Delete Matches…|一致する項目を削除…
 刪除 %s 筆項目？|Delete %s items?|%s 件の項目を削除しますか？
+授權存取鑰匙圈…|Authorize Keychain Access…|キーチェーンへのアクセスを許可…
 全部清除…|Clear All…|すべて消去…
 清除所有學習紀錄？|Clear all learning history?|学習履歴をすべて消去しますか？
 沒有紀錄|No history|履歴はありません
@@ -482,3 +541,121 @@ macOS 27.3 不支援直接拖進清單；請先在系統設定按「+」，再�
 變更尚未儲存。請確認寫入權限及磁碟空間後重試。|Changes haven’t been saved. Check write permissions and free disk space, then retry.|変更を保存できません。書き込み権限とディスクの空き容量を確認して再試行してください。
 詞庫已在其他視窗或輸入法中更新。請先複製變更，再重新開啟詞庫。|The dictionary changed elsewhere. Copy your edits before reopening it.|辞書が別の場所で更新されました。変更内容をコピーしてから辞書を開き直してください。
 無法解密，原檔已保留。請解鎖原帳戶的鑰匙圈，或從備份還原。|Couldn’t decrypt the file. The original is intact. Unlock the original account’s keyring or restore a backup.|復号できません。元のファイルは保持されています。元のアカウントのキーリングを解除するか、バックアップから復元してください。
+已開啟中英混打，中文模式會直接輸入英文；關閉後可調整此項目|Mixed Chinese and English is on, so English is typed inline in Chinese mode; turn it off to change this|中英混在入力がオンのため、中国語モードで直接英語が入力されます。変更するにはオフにしてください
+設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的語音模型保留。|Settings will return to their defaults. “Also delete data” permanently deletes custom and excluded words, selection history and typing statistics. Downloaded speech models are kept.|設定を初期状態に戻します。「データも削除」を選ぶと登録単語、除外単語、選択履歴、入力統計も削除され、復元できません。ダウンロード済みの音声モデルは残ります。
+正在開啟安裝程式…|Opening Installer…|インストーラを開いています…
+請在安裝程式中完成更新|Complete the update in Installer|インストーラで更新を完了してください
+驗證 SHA-256|Verifying SHA-256|SHA-256 を検証中
+使用方向|Setup style|入力スタイル
+啟用與試打|Enable and try|有効化と試し打ち
+先選一個最接近的使用方向|Pick a starting style|近い入力スタイルを選択
+之後隨時可在設定微調|You can change any setting later|あとから設定で変更できます
+繁體注音（整句）|Zhuyin (Sentence)|繁体注音（文節）
+大千鍵盤、上下文選字|Standard layout, smart context|大千配列・文脈変換
+傳統注音（ㄅ半）|Classic Zhuyin (BoBan)|従来注音（ㄅ半）
+打完聲調逐字選字|Character-by-character selection|1文字ずつ候補選択
+拼音／雙拼|Pinyin / Shuangpin|ピンイン／双拼
+漢語拼音、數字鍵選字|Hanyu Pinyin, number-key selection|漢語ピンイン・数字キー選択
+中・英・日多語|Multilingual (ZH / EN / JA)|中・英・日 マルチ
+繁中整句加日文羅馬字|Chinese plus Japanese Romaji|中国語と日本語ローマ字
+微調選項|Quick tweaks|クイック調整
+輸入語言|Input languages|入力言語
+中文輸入方式|Chinese input method|中国語方式
+注音手感|Zhuyin style|注音動作
+拼音手感|Pinyin style|ピンイン動作
+整句選字|Sentence|文節変換
+ㄅ半逐字|BoBan|ㄅ半
+切換與候選列|Switch and candidates|切替と候補表示
+單按 Shift 切換|Tap Shift to switch|Shift で切替
+Caps Lock 切換|Caps Lock to switch|Caps Lock で切替
+Shift 與 Caps Lock|Shift and Caps Lock|Shift と Caps Lock
+套用並繼續|Apply and continue|適用して次へ
+調整方向|Back|戻る
+稍後再試|Skip for now|あとで試す
+至少保留一種輸入語言|Keep at least one language|言語は1つ以上残してください
+按快捷鍵或從選單列切換|Press shortcut or pick from menu bar|ショートカットまたはメニューから切替
+翻頁|Next page|次ページ
+確認詞彙|Confirm word|文節を確定
+轉換／選字|Convert / choose|変換／選択
+切換 中／英／日|Switch ZH / EN / JA|中／英／日を切替
+更新摘要|What’s New|更新内容
+已更新至 Project Key|Updated to Project Key|Project Key を更新しました
+從 %s 升級|Updated from %s|%s から更新
+涵蓋 %s 個版本更新|Includes %s releases|%s 件のリリースを含む
+查看完整修正與改進|View full changes and fixes|すべての変更と修正を表示
+共通與本機|This platform and shared|この環境と共通
+全部平台|All platforms|すべてのプラットフォーム
+本機 %s 項 · 共 %s 項|%s local · %s total|この環境 %s 件・全 %s 件
+%s 項|%s items|%s 件
+更新後自動顯示|Show after updates|更新後に自動表示
+偏好設定…|Preferences…|環境設定…
+知道了|Got it|OK
+已開啟|On|オン
+未開啟|Off|オフ
+本次更新沒有可顯示的摘要。|No release notes are available for this version.|このバージョンの更新内容はありません。
+沒有符合的設定|No matching settings|一致する設定はありません
+Project Key 與所用軟體、詞庫、模型的授權條文|Licenses for Project Key and the software, dictionaries and models it uses|Project Key と使用しているソフトウェア、辞書、モデルのライセンス
+本程式|This app|このアプリ
+隨程式安裝|Installed with the app|アプリに同梱
+詞庫與模型|Dictionaries and models|辞書とモデル
+未隨程式安裝|Not installed with the app|アプリに含まれないもの
+授權條款|License|ライセンス
+著作權|Copyright|著作権
+來源|Source|出典
+檔案位置|File|ファイル
+授權條文|License text|ライセンス全文
+說明|Notes|説明
+項目|Items|項目
+複製|Copy|コピー
+返回|Back|戻る
+無法讀取授權內容|Unable to read the licenses|ライセンスを読み込めません
+檔案可能已損壞，請重新安裝 Project Key|The file may be damaged. Reinstall Project Key.|ファイルが壊れている可能性があります。Project Key を再インストールしてください
+在 GitHub 查看原始檔案|View the original file on GitHub|GitHub で元のファイルを見る
+螢幕取字（OCR）|Screen OCR|画面 OCR
+螢幕取字|Screen OCR|画面 OCR
+啟用螢幕取字（OCR）|Enable Screen OCR|画面 OCR を有効にする
+框選螢幕區域辨識文字或 QR Code，放開後自動複製到剪貼簿|Capture a screen area to recognize text or QR codes and copy it to the clipboard.|画面の範囲を選択して文字や QR コードを認識し、クリップボードにコピーします
+螢幕取字快捷鍵|Screen OCR shortcut|画面 OCR ショートカット
+按下快捷鍵後框選螢幕區域（Esc 或右鍵取消）|Press the shortcut, then drag to select an area (Esc or right-click cancels).|ショートカットを押して範囲を選択します（Esc または右クリックでキャンセル）
+辨識後動作|After recognition|認識後の動作
+複製到剪貼簿|Copy to clipboard|クリップボードにコピー
+複製並輸入至游標處|Copy and insert at cursor|コピーしてカーソル位置に入力
+僅輸入至游標處|Insert at cursor only|カーソル位置に入力のみ
+保留換行|Keep line breaks|改行を保持
+移除換行|Remove line breaks|改行を削除
+辨識多行文字時保留原有換行；仍可在結果通知中單次切換|Preserve line breaks in multi-line text. You can still toggle per capture in the toast.|複数行の改行を保持します。結果通知から 1 回ごとに切り替えることもできます
+同時辨識 QR Code|Detect QR codes|QR コードも認識
+框選區域內含 QR Code 時自動解碼內容，網址可在通知中開啟|Automatically decode QR codes in the selected area and offer opening links.|選択範囲に QR コードがある場合、内容をデコードしてリンクを開けます
+辨識引擎|Recognition engine|認識エンジン
+系統內建|System built-in|システム内蔵
+本機離線模型|Local offline model|ローカルオフラインモデル
+使用作業系統內建的文字辨識，或切換為下載的本機離線模型|Use the OS built-in OCR or switch to the downloaded local model.|OS 標準の文字認識、またはダウンロードしたローカルモデルを使用します
+本機 OCR 模型|Local OCR model|ローカル OCR モデル
+可選下載，提供跨平台一致的中文、英文與日文辨識；約 25 MB|Optional download for consistent CJK and English OCR across platforms. About 25 MB.|任意のダウンロード。クロスプラットフォーム対応の日中英 OCR モデル（約 25 MB）
+移除本機 OCR 模型？|Remove local OCR model?|ローカル OCR モデルを削除しますか？
+螢幕錄製權限|Screen Recording access|画面収録の許可
+需要「螢幕錄製」權限才能擷取畫面文字，影像僅在本機處理，不會儲存或上傳|Screen Recording access is needed to capture screen text. Images stay on-device and are never saved or uploaded.|画面の文字を取得するには「画面収録」の許可が必要です。画像はローカル処理のみで保存・送信されません
+已複製 %s 字|Copied %s chars|%s 文字をコピーしました
+已輸入 %s 字|Inserted %s chars|%s 文字を入力しました
+已複製並輸入 %s 字|Copied and inserted %s chars|%s 文字をコピーして入力しました
+已複製 QR Code|Copied QR code|QR コードをコピーしました
+開啟連結|Open link|リンクを開く
+插入|Insert|挿入
+未偵測到文字|No text detected|文字が検出されませんでした
+尚無可用的 OCR 引擎，請在設定下載並切換至本機離線模型|No OCR engine available. Download and switch to the local offline model in Settings.|利用可能な OCR エンジンがありません。設定からローカルオフラインモデルをダウンロードして切り替えてください
+拖曳框選文字或 QR Code · 按住空白鍵移動 · Esc 取消|Drag to select text or QR code · Hold Space to move · Esc cancels|ドラッグで文字や QR コードを選択・Space で移動・Esc でキャンセル
+螢幕擷取|Screen capture|画面キャプチャ
+尚未發布|Not yet released|未公開
+macOS 因安全輸入切到英文，請切到其他 App 再切回來。|macOS switched to English for secure input. Switch to another app and back.|セキュア入力で英字入力になりました。別のアプリに切り替えてから戻ってください。
+鍵盤式符號表|Keyboard symbol table|キーボード式記号表
+按 ` 開啟鍵盤式符號表，按 Tab 切換頁面；關閉時顯示清單式符號表|Press ` to open the keyboard symbol table and Tab to switch pages. When off, shows the list menu.|「`」でキーボード式記号表を開き、Tab でページを切り替えます。オフの場合はリスト表示になります。
+自訂鍵盤符號表|Custom symbol table|記号表のカスタマイズ
+編輯各鍵符號或新增分頁，存檔後下次按 ` 生效|Edit key symbols or add pages; changes take effect next time you press `.|各キーの記号を編集またはページを追加できます。保存後、次回「`」を押したときに反映されます。
+還原預設|Reset to default|デフォルトに戻す
+還原預設鍵盤符號表？|Reset the symbol table to defaults?|記号表をデフォルトに戻しますか？
+將刪除自訂的符號表設定，並恢復內建的「一般」、「數學」、「特殊」三頁。|Removes your custom symbol table and restores the built-in General, Math, and Special pages.|カスタム記号表を削除し、内蔵の「一般」「数学」「特殊」ページに戻します。
+無法讀取檔案，已保留原始檔案以避免資料遺失。|Couldn't read the file. The original file was kept to prevent data loss.|ファイルを読み込めませんでした。データ損失を防ぐため元のファイルを保持しています。
+鍵盤符號表檔案超過 256 KB 上限。|The symbol table file exceeds the 256 KB limit.|記号表ファイルが 256 KB の上限を超えています。
+鍵盤符號表已在其他視窗變更。請先複製內容，再重新開啟。|The symbol table changed in another window. Copy your edits and reopen it.|記号表が別のウィンドウで変更されました。内容をコピーしてから開き直してください。
+釘選|Pin|固定
+取消釘選|Unpin|固定解除

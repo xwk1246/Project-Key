@@ -3,10 +3,12 @@
 #pragma once
 
 #include <errno.h>
+#include <poll.h>
 #include <stdint.h>
 #include <unistd.h>
 
 #include <cstring>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -98,6 +100,23 @@ inline bool ReadResponse(int fd, std::string& text) {
   if (!ReadU32(fd, len) || len > kMaxTextBytes) return false;
   text.assign(len, '\0');
   return len == 0 || ReadExact(fd, text.data(), len);
+}
+
+// Has the helper transcribe samples; false when it is gone. Once superseded, it returns at once with no text and
+// owed set: the next Ask makes the helper abandon this one, and reads off the answer owed before its own.
+inline bool Ask(int toHelper, int fromHelper, const std::vector<float>& samples, const std::vector<std::string>& words,
+                std::string& text, bool& owed, const std::function<bool()>& superseded) {
+  if (!WriteRequest(toHelper, samples, words)) return false;
+  if (owed && !ReadResponse(fromHelper, text)) return false;
+  owed = false;
+  text.clear();
+  pollfd answer{fromHelper, POLLIN, 0};
+  while (poll(&answer, 1, 10) <= 0) {
+    if (!superseded()) continue;
+    owed = true;
+    return true;
+  }
+  return ReadResponse(fromHelper, text);
 }
 
 }  // namespace ProjectKey::SpeechIPC

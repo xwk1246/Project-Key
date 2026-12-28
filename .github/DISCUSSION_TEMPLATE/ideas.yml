@@ -1,0 +1,42 @@
+title: "[想法] "
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台
+      multiple: true
+      options:
+        - 全部
+        - macOS
+        - Windows
+        - Linux（Fcitx5）
+  - type: dropdown
+    id: input-mode
+    attributes:
+      label: 輸入方式
+      multiple: true
+      options:
+        - 全部
+        - 注音
+        - 拼音
+        - 雙拼
+        - 日文
+        - 語音輸入
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用情境
+      description: 目前怎麼做、哪裡不方便。
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 想法
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: 參考
+      description: 其他輸入法的做法、截圖或連結。

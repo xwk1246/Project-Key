@@ -1,0 +1,17 @@
+body:
+  - type: textarea
+    id: content
+    attributes:
+      label: 內容
+      description: 自訂詞庫、設定組合、使用心得或截圖。
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台
+      multiple: true
+      options:
+        - macOS
+        - Windows
+        - Linux（Fcitx5）

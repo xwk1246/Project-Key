@@ -17,12 +17,14 @@ on:
       tag:
         description: The released tag to rebuild, such as v1.2.3
         required: true
+        type: string
 
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: read
+  issues: read
 
 concurrency:
   group: release
@@ -39,6 +41,10 @@ jobs:
       - id: check
         run: |
           # A tag with a suffix (v1.2.3-beta.1) is a test release of 1.2.3: the files carry 1.2.3.
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9][A-Za-z0-9.-]*)?$ ]]; then
+            echo "::error::Invalid release tag" >&2
+            exit 1
+          fi
           full="${TAG#v}"
           version="${full%%-*}"
           prerelease=false
@@ -261,10 +267,14 @@ jobs:
       - run: |
           sh platforms/linux/package-rpm.sh
           mv platforms/linux/dist/fcitx5-projectkey-[0-9]*.rpm "fcitx5-projectkey-${{ needs.version.outputs.version }}-1.opensuse-leap16.0.x86_64.rpm"
+      # For install.sh and the Homebrew formula, which build from the tag's source: it has no contributor list.
+      - run: tar -czf contributors.tar.gz -C core/data contributors
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: opensuse
-          path: fcitx5-projectkey-*.opensuse-*.rpm
+          path: |
+            fcitx5-projectkey-*.opensuse-*.rpm
+            contributors.tar.gz
 
   # Signed apt and dnf repositories on the gh-pages branch (platforms/linux/publish-repos.sh).
   # REPO_GPG_PRIVATE_KEY: the armored private key, without a passphrase.
@@ -278,7 +288,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: platforms/linux/publish-repos.sh
+          sparse-checkout: |
+            platforms/linux/publish-repos.sh
+            tools/update-site-downloads.py
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: gh-pages
@@ -305,15 +317,19 @@ jobs:
             gh release upload "$TAG" "$data" "$data.asc" --clobber --repo "$GITHUB_REPOSITORY"
           done
       - if: needs.version.outputs.prerelease != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,assets > assets.json
+          python3 tools/update-site-downloads.py site/index.html assets.json
           sudo apt-get update
           sudo apt-get install -y reprepro createrepo-c
           sh platforms/linux/publish-repos.sh in site
           cd site
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apt rpm
-          git commit -m "Linux repositories for ${{ needs.version.outputs.version }}"
+          git add apt rpm index.html
+          git commit -m "Linux repositories and download links for ${{ needs.version.outputs.version }}"
           git push
   release:
     needs: [version, macos, windows, arch, linux-rpm-opensuse]
@@ -329,7 +345,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           merge-multiple: true
-      - run: sha256sum ProjectKey-*.pkg ProjectKey-*.zip ProjectKey-*-setup.exe *.pkg.tar.zst *.opensuse-*.rpm > SHA256SUMS
+      - run: sha256sum ProjectKey-*.pkg ProjectKey-*.zip ProjectKey-*-setup.exe *.pkg.tar.zst *.opensuse-*.rpm contributors.tar.gz > SHA256SUMS
       - env:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
@@ -344,9 +360,9 @@ jobs:
             while read -r sum file; do
               case "$file" in
                 *-macos.pkg) target='macOS 13 or later · installer' ;;
-                *-windows-x64-setup.exe) target='Windows 10 1903 or later x64 · installer' ;;
-                *-windows-arm64-setup.exe) target='Windows 10 1903 or later ARM64 · installer' ;;
-                *.zip) continue ;;
+                *-windows-x64-setup.exe) target='Windows 10 1809 or later x64 · installer' ;;
+                *-windows-arm64-setup.exe) target='Windows 10 1809 or later ARM64 · installer' ;;
+                *.zip | contributors.tar.gz) continue ;;
                 *.pkg.tar.zst) target='Arch Linux x86_64 · Fcitx 5' ;;
                 *.opensuse-*.rpm) target='openSUSE Leap 16.0 x86_64 · Fcitx 5' ;;
                 *) echo "::error::no target for $file" >&2; exit 1 ;;
@@ -355,13 +371,13 @@ jobs:
             done < SHA256SUMS
           } >> notes.md
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" ProjectKey-*.zip ProjectKey-*-setup.exe ProjectKey-*.pkg *.pkg.tar.zst *.opensuse-*.rpm SHA256SUMS appcast.xml platforms/linux/install.sh --clobber
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" ProjectKey-*.zip ProjectKey-*-setup.exe ProjectKey-*.pkg *.pkg.tar.zst *.opensuse-*.rpm contributors.tar.gz SHA256SUMS appcast.xml platforms/linux/install.sh --clobber
             if [ -f "$notes" ]; then gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md; fi
           else
             flags=()
             if [ "$PRERELEASE" = true ]; then flags=(--prerelease --latest=false); fi
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Project Key ${TAG#v}" "${flags[@]}" \
-              "${from[@]}" ProjectKey-*.zip ProjectKey-*-setup.exe ProjectKey-*.pkg *.pkg.tar.zst *.opensuse-*.rpm SHA256SUMS appcast.xml platforms/linux/install.sh
+              "${from[@]}" ProjectKey-*.zip ProjectKey-*-setup.exe ProjectKey-*.pkg *.pkg.tar.zst *.opensuse-*.rpm contributors.tar.gz SHA256SUMS appcast.xml platforms/linux/install.sh
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -413,8 +429,6 @@ jobs:
               app = "#{Dir.home}/Library/Input Methods/ProjectKey.app"
               # Ad-hoc signed and not notarized: Gatekeeper refuses it while quarantined.
               system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", app]
-              system_command "#{app}/Contents/MacOS/ProjectKey", args: ["--register"]
-              system_command "/usr/bin/open", args: ["-g", app]
               # The settings app it carries, in ~/Applications as the pkg puts it.
               helper = "#{app}/Contents/Helpers/Project Key 設定.app"
               settings = "#{Dir.home}/Applications/Project Key 設定.app"
@@ -424,6 +438,8 @@ jobs:
                 FileUtils.cp_r helper, settings
                 system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", settings]
               end
+              system_command "#{app}/Contents/Helpers/ProjectKeyRegister"
+              system_command "/usr/bin/open", args: ["-g", app]
             end
 
             uninstall quit:   ["org.projectkey.inputmethod.ProjectKey", "org.projectkey.Settings"],
@@ -437,6 +453,7 @@ jobs:
           # still finds the cask.
           mcb="$(curl -sSfL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$TAG/MCBOPOMOFO_COMMIT" | tr -d '[:space:]')"
           src_sha="$(curl -sSfL "https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/$TAG.tar.gz" | sha256sum | cut -d' ' -f1)"
+          contributors_sha="$(awk '/ contributors.tar.gz$/ { print $1 }' SHA256SUMS)"
           mcb_sha="$(curl -sSfL "https://github.com/openvanilla/McBopomofo/archive/$mcb.tar.gz" | sha256sum | cut -d' ' -f1)"
           # llama.cpp for the advanced model, at the tag's LLAMA_RELEASE.
           llama="$(curl -sSfL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$TAG/LLAMA_RELEASE" | tr -d '[:space:]')"
@@ -459,15 +476,15 @@ jobs:
             models="$models  resource \"$file\" do\n    url \"https://github.com/KoukeNeko/Project-Key/releases/download/$japanese_tag/$file\"\n    sha256 \"$sum\"\n  end\n\n"
           done <<< "$(curl -sSfL "$raw/japanese.sha256")"
           mkdir -p tap/Formula
-          sed -e "s/@VERSION@/$VERSION/g" -e "s/@MODELS_VERSION@/${models_tag#models-}/" -e "s/@SHA256@/$src_sha/" -e "s/@MCBOPOMOFO@/$mcb/" -e "s/@MCBOPOMOFO_SHA256@/$mcb_sha/" \
-            -e "s/@LLAMA@/$llama/g" -e "s/@LLAMA_SHA256@/$llama_sha/" \
+          sed -e "s/@VERSION@/$VERSION/g" -e "s/@MODELS_VERSION@/${models_tag#modelsv2-}/" -e "s/@SHA256@/$src_sha/" -e "s/@MCBOPOMOFO@/$mcb/" -e "s/@MCBOPOMOFO_SHA256@/$mcb_sha/" \
+            -e "s/@LLAMA@/$llama/g" -e "s/@LLAMA_SHA256@/$llama_sha/" -e "s/@CONTRIBUTORS_SHA256@/$contributors_sha/" \
             > tap/Formula/fcitx5-projectkey.rb.in <<'EOF'
           class Fcitx5Projectkey < Formula
             desc "Zhuyin input method for Fcitx5"
             homepage "https://github.com/KoukeNeko/Project-Key"
             url "https://github.com/KoukeNeko/Project-Key/archive/refs/tags/v@VERSION@.tar.gz"
             sha256 "@SHA256@"
-            license all_of: ["CC-BY-SA-4.0", "LGPL-2.1-or-later", "Unicode-3.0", "Apache-2.0", :cannot_represent]  # bigram.bin, chars.bin and sentence.bin; data.txt; emoji.txt; TSCharacters.txt; the program (MITNC-1.0) and english-words.txt (SCOWL's)
+            license all_of: ["CC-BY-SA-4.0", "LGPL-2.1-or-later", "Unicode-3.0", "Apache-2.0", :cannot_represent]  # bigram.bin, chars.bin, sentence.bin and bidir.bin; data.txt; emoji.txt; TSCharacters.txt; the program (MITNC-1.0) and english-words.txt (SCOWL's)
 
             livecheck do
               url :stable
@@ -488,6 +505,11 @@ jobs:
               sha256 "@LLAMA_SHA256@"
             end
 
+            resource "contributors" do
+              url "https://github.com/KoukeNeko/Project-Key/releases/download/v@VERSION@/contributors.tar.gz"
+              sha256 "@CONTRIBUTORS_SHA256@"
+            end
+
           @MODELS@
             def install
               # The addon is loaded by the distribution's Fcitx5, so it is built with the system's
@@ -498,10 +520,11 @@ jobs:
               ENV.delete "PKG_CONFIG_PATH"
               (buildpath/"mcbopomofo").install resource("mcbopomofo")
               (buildpath/"llama.cpp").install resource("llama.cpp")  # the advanced model's
+              (buildpath/"core/data/contributors").install resource("contributors")
               # CMakeLists.txt installs them, with their notice, from the trainer's cache.
-              %w[data.txt bigram.bin chars.bin sentence.bin japanese.txt japanese-bigram.bin japanese-readings.tsv JAPANESE-NOTICE.txt].each { |file| (buildpath/"tools/bigram-trainer/.cache").install resource(file) }
+              %w[data.txt bigram.bin chars.bin sentence.bin bidir.bin japanese.txt japanese-bigram.bin japanese-readings.tsv JAPANESE-NOTICE.txt].each { |file| (buildpath/"tools/bigram-trainer/.cache").install resource(file) }
               (buildpath/"tools/bigram-trainer/.cache/models-version.txt").write "@MODELS_VERSION@\n"  # as fetch-models.sh records it
-              system "make", "-C", "mcbopomofo/Source/Data", "data.txt", "associated-phrases-v2.txt"
+              system "make", "-C", "mcbopomofo/Source/Data", "data.txt"
               system "cmake", "-S", "platforms/linux", "-B", "build", "-G", "Ninja",
                      "-DCMAKE_C_COMPILER=/usr/bin/cc", "-DCMAKE_CXX_COMPILER=/usr/bin/c++",
                      "-DMCBOPOMOFO=#{buildpath}/mcbopomofo", "-DREQUIRE_MODELS=ON",

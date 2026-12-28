@@ -373,7 +373,8 @@ def readings(data_path, base_path, shares_path):
                 dropped += 1
                 continue
         lines.append(row)
-    assert {l.split()[1] for l in lines} == {r.split()[1] for r in rows}, "a word lost all its readings"
+    if not ({l.split()[1] for l in lines} == {r.split()[1] for r in rows}):
+        raise AssertionError("a word lost all its readings")
     print(f"{rescored} readings rescored, {dropped} unlikely readings of added words dropped", file=sys.stderr)
     write(lines)
 
@@ -497,7 +498,8 @@ def rebase(new_path, old_path, trained_path):
                 continue
             if l.split()[1] not in new_words:
                 added.append(l)
-    assert added, "the trained dictionary adds nothing to the old one: wrong files?"
+    if not (added):
+        raise AssertionError("the trained dictionary adds nothing to the old one: wrong files?")
     print(f"{len(added)} added lines kept", file=sys.stderr)
     with open(new_path, encoding="utf-8") as f:
         lines = [l.rstrip("\n") for l in f if not l.startswith("#") and l.strip()]

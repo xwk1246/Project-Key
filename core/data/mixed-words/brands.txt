@@ -96,3 +96,110 @@ C	kkbox	KKBOX
 C	etsy	Etsy
 C	kobo	Kobo
 C	jolin	Jolin
+C	mac	Mac
+C	macpro	Mac Pro
+C	macstudio	Mac Studio
+C	airdrop	AirDrop
+C	airplay	AirPlay
+C	appstore	App Store
+C	applewatch	Apple Watch
+C	appletv	Apple TV
+C	applemusic	Apple Music
+C	carplay	CarPlay
+C	homepod	HomePod
+C	visionpro	Vision Pro
+C	imessage	iMessage
+C	siri	Siri
+C	magsafe	MagSafe
+C	thunderbolt	Thunderbolt
+C	microsoft	Microsoft
+C	samsung	Samsung
+C	sony	Sony
+C	logitech	Logitech
+C	razer	Razer
+C	dell	Dell
+C	lenovo	Lenovo
+C	qualcomm	Qualcomm
+C	mediatek	MediaTek
+C	realtek	Realtek
+C	qnap	QNAP
+C	benq	BenQ
+C	dji	DJI
+C	tesla	Tesla
+C	gogoro	Gogoro
+C	nintendo	Nintendo
+C	steamdeck	Steam Deck
+C	ps5	PS5
+C	dropbox	Dropbox
+C	googledrive	Google Drive
+C	googlemaps	Google Maps
+C	googleplay	Google Play
+C	onenote	OneNote
+C	powerpoint	PowerPoint
+C	sharepoint	SharePoint
+C	adobe	Adobe
+C	aftereffects	After Effects
+C	davinci	DaVinci
+C	autocad	AutoCAD
+C	solidworks	SolidWorks
+C	disneyplus	Disney+
+C	hbomax	HBO Max
+C	bilibili	Bilibili
+C	pixiv	Pixiv
+C	behance	Behance
+C	dribbble	Dribbble
+C	substack	Substack
+C	patreon	Patreon
+C	kickstarter	Kickstarter
+C	shopify	Shopify
+C	paypal	PayPal
+C	revolut	Revolut
+C	jkopay	JKOPay
+C	ipass	iPASS
+C	easycard	EasyCard
+C	costco	Costco
+C	ikea	IKEA
+C	starbucks	Starbucks
+C	carrefour	Carrefour
+C	pxmart	PX Mart
+C	rakuten	Rakuten
+C	taobao	Taobao
+C	coupang	Coupang
+C	pinkoi	Pinkoi
+C	accupass	Accupass
+C	kkday	KKday
+C	tripadvisor	TripAdvisor
+C	wechat	WeChat
+C	viber	Viber
+C	skype	Skype
+C	bluesky	Bluesky
+C	mastodon	Mastodon
+C	quora	Quora
+C	stackblitz	StackBlitz
+C	codepen	CodePen
+C	kaggle	Kaggle
+C	leetcode	LeetCode
+C	hackmd	HackMD
+C	raycast	Raycast
+C	bitwarden	Bitwarden
+C	1password	1Password
+C	logseq	Logseq
+C	heptabase	Heptabase
+C	airtable	Airtable
+C	clickup	ClickUp
+C	miro	Miro
+C	calendly	Calendly
+C	typeform	Typeform
+C	wordpress	WordPress
+C	webflow	Webflow
+C	wix	Wix
+C	squarespace	Squarespace
+C	roblox	Roblox
+C	genshin	Genshin
+C	pokemon	Pokemon
+C	epicgames	Epic Games
+C	ubisoft	Ubisoft
+C	capcom	Capcom
+C	bandai	Bandai
+C	hololive	hololive
+C	vtuber	VTuber

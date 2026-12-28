@@ -1,0 +1,123 @@
+version = 1
+
+# Specific rules follow the project default. See THIRD_PARTY_NOTICES.md.
+
+[[annotations]]
+path = ["**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Project Key contributors"
+SPDX-License-Identifier = "LicenseRef-MITNC-1.0"
+
+[[annotations]]
+path = ["core/data/TSCharacters.txt", "core/data/OPENCC-LICENSE.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "OpenCC contributors"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["core/engine/ocr/third_party/quirc/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "Copyright (C) 2010-2012 Daniel Beer <dlbeer@gmail.com>"
+SPDX-License-Identifier = "ISC"
+
+[[annotations]]
+path = ["core/data/emoji.txt", "core/data/EMOJI-NOTICE.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2004-2024 Unicode, Inc."
+SPDX-License-Identifier = "Unicode-3.0"
+
+[[annotations]]
+path = ["core/data/english-words.txt", "core/data/SCOWL-LICENSE.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2000-2018 Kevin Atkinson and contributors listed in core/data/SCOWL-LICENSE.txt"
+SPDX-License-Identifier = "LicenseRef-SCOWL"
+
+[[annotations]]
+path = ["core/data/cangjie5.inc"]
+precedence = "override"
+SPDX-FileCopyrightText = "chinesecj.com, Roy Hiu-yueng Chan, Caius Chance, Yu Yuwei and Wen-Yen Chuang"
+SPDX-License-Identifier = "LicenseRef-Cangjie5"
+
+[[annotations]]
+path = ["core/data/japanese-postal.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "NONE"
+SPDX-License-Identifier = "LicenseRef-JapanPost"
+
+[[annotations]]
+path = ["core/data/jmnedict.tsv", "core/data/JMNEDICT-NOTICE.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "Electronic Dictionary Research and Development Group"
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+[[annotations]]
+path = ["core/data/japanese-context.bin", "core/engine/model/JapaneseCorrections.inc", "core/engine/model/SingleKanji.inc"]
+precedence = "override"
+SPDX-FileCopyrightText = "2010-2018 Google Inc."
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = ["core/data/japanese-sentence.bin", "core/data/JAPANESE-SENTENCE-NOTICE.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Project Key contributors"
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+[[annotations]]
+path = ["platforms/linux/protocols/alpha-modifier-v1.xml"]
+precedence = "override"
+SPDX-FileCopyrightText = "Copyright © 2024 Xaver Hugl"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["platforms/linux/protocols/ext-background-effect-v1.xml"]
+precedence = "override"
+SPDX-FileCopyrightText = "Copyright (C) 2015 Martin Gräßlin, 2015 Marco Martin, 2020 Vlad Zahorodnii, 2024 Xaver Hugl"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["platforms/linux/protocols/fractional-scale-v1.xml"]
+precedence = "override"
+SPDX-FileCopyrightText = "Copyright © 2022 Kenny Levinsen"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["platforms/linux/protocols/input-method-unstable-v1.xml"]
+precedence = "override"
+SPDX-FileCopyrightText = "Copyright © 2012, 2013 Intel Corporation"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["platforms/linux/protocols/input-method-unstable-v2.xml"]
+precedence = "override"
+SPDX-FileCopyrightText = "Copyright © 2008-2011 Kristian Høgsberg, 2010-2013 Intel Corporation, 2012-2013 Collabora, Ltd., 2015-2016 Jan Arne Petersen, 2017-2018 Red Hat, Inc., 2018 Purism SPC"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["platforms/linux/protocols/viewporter.xml"]
+precedence = "override"
+SPDX-FileCopyrightText = "Copyright © 2013-2016 Collabora, Ltd."
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["tests/fair/annotation-c-wiki/**", "tests/fair/fresh-2026-12-c-wiki*.tsv"]
+precedence = "override"
+SPDX-FileCopyrightText = "Chinese Wikipedia contributors"
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+[[annotations]]
+path = ["tests/fair-ja/annotation/articles.tsv"]
+precedence = "override"
+SPDX-FileCopyrightText = "Japanese Wikipedia contributors"
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+[[annotations]]
+path = ["tests/fair-ja/fresh*.tsv", "tests/fair-ja/annotation/rows.tsv", "tests/fair-ja/runs/*.tsv"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 Project Key contributors", "Japanese Wikipedia contributors"]
+SPDX-License-Identifier = "LicenseRef-MITNC-1.0 AND CC-BY-SA-4.0"
+
+[[annotations]]
+path = ["tests/fair/fresh-2026-12.tsv", "tests/fair/fresh-2026-12-typed.tsv", "tests/fair/fresh-2026-12-b*.tsv", "tests/fair/fresh-2026-12-c.tsv", "tests/fair/fresh-2026-12-c-typed.tsv", "tests/fair/annotation-a/rows.tsv", "tests/fair/annotation-b/rows.tsv", "tests/fair/annotation-c/rows.tsv"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 Project Key contributors", "Taiwan government agencies identified in each source column"]
+SPDX-License-Identifier = "LicenseRef-MITNC-1.0 AND OGDL-Taiwan-1.0 AND CC-BY-4.0"

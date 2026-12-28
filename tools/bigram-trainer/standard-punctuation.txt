@@ -1,0 +1,24 @@
+# Candidate order follows Apple's macOS Traditional Zhuyin input source.
+# The colon/semicolon pair also follows vChewing's standard layout:
+# https://github.com/vChewing/vChewing-macOS/blob/ac233d386098eee87f2e42613e7309da077c0f85/Packages/vChewing_OSNeutral_LibVanguard/Sources/Shared/Resources/data-punctuations.txt#L200-L203
+_punctuation_Standard_: ： 0.0
+_punctuation_Standard_: ； 0.0
+_punctuation_Standard_< ， 0.0
+_punctuation_Standard_< 、 0.0
+_punctuation_Standard_< 　 0.0
+_punctuation_Standard_< 《 0.0
+_punctuation_Standard_< 〈 0.0
+_punctuation_Standard_< ＜ 0.0
+_punctuation_Standard_> 。 0.0
+_punctuation_Standard_> ⋯⋯ 0.0
+_punctuation_Standard_> 　 0.0
+_punctuation_Standard_> ・ 0.0
+_punctuation_Standard_> · 0.0
+_punctuation_Standard_> ． 0.0
+_punctuation_Standard_> 》 0.0
+_punctuation_Standard_> 〉 0.0
+_punctuation_Standard_> ＞ 0.0
+_punctuation_Standard_? ？ 0.0
+_punctuation_Standard_? / 0.0
+_punctuation_Standard_? ／ 0.0
+_punctuation_Standard_? ÷ 0.0

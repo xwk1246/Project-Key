@@ -86,7 +86,8 @@ def main():
         (args.out / "reading_tags.txt").write_text("\n".join(DEFAULT_POLYPHONE_TAGS) + "\n", encoding="utf-8")
     (args.out / "vocab.txt").write_text("".join(token + "\n" for token in vocab_tokens), encoding="utf-8")
     # Ids stay below the surrogate range, so each one is a single UTF-16 unit.
-    assert len(vocab_tokens) < 0xD800
+    if not (len(vocab_tokens) < 0xD800):
+        raise AssertionError('Failed check: len(vocab_tokens) < 55296')
     ids = Ids({ord(c): chr(len(SPECIALS) + i) for i, c in enumerate(chars)})
     splits = (("train", [t for i, t in enumerate(texts) if i % 100]), ("valid", texts[::100]))
     for name, part in splits:

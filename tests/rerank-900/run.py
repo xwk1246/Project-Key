@@ -5,19 +5,23 @@ here = Path(__file__).resolve().parent
 root = here.parents[1]
 sys.path.insert(0,str(root/'tools/corpus-evaluator'))
 import annotate
-build = Path(sys.argv[1])
+build = Path(sys.argv[1]).resolve(strict=True)
 models = Path('/usr/share/fcitx5/projectkey')
-assert (models/'models-version.txt').read_text().strip() == '2026-12-11'
+if not ((models/'models-version.txt').read_text().strip() == '2026-12-11'):
+    raise AssertionError("Failed check: (models / 'models-version.txt').read_text().strip() == '2026-12-11'")
 lex = annotate.load_lexicon(root/'platforms/linux/build/mcbopomofo/Source/Data')
 # All readings are fixed before either decoder sees them.
 rows = {}
 for author in sys.argv[2:]:
     texts = (here/f'{author}.txt').read_text().splitlines()
-    assert len(texts)==len(set(texts))==300
+    if not (len(texts)==len(set(texts))==300):
+        raise AssertionError('Failed check: len(texts) == len(set(texts)) == 300')
     for i,text in enumerate(texts,1):
-        assert re.fullmatch('[一-鿿]{8,22}',text), (author,i,text)
+        if not (re.fullmatch('[一-鿿]{8,22}',text)):
+            raise AssertionError((author,i,text))
         reading, flags = annotate.annotate(text,*lex)
-        assert len(reading.split()) == len(text), text
+        if not (len(reading.split()) == len(text)):
+            raise AssertionError(text)
         rows[f'{author}-{i:03}'] = [text,reading,','.join(flags)]
 def run(pair):
     ver, chunk = pair
@@ -28,7 +32,8 @@ def run(pair):
     for line in result.stdout.splitlines():
         k,mode,keys,base,output = line.split('\t')
         parsed[k,mode] = keys,base,output
-    assert len(parsed)==2*len(chunk)
+    if not (len(parsed)==2*len(chunk)):
+        raise AssertionError('Failed check: len(parsed) == 2 * len(chunk)')
     return ver, parsed
 versions = ['806304a','625d6fe']
 answers = {ver:{} for ver in versions}
@@ -45,5 +50,6 @@ for author in sys.argv[2:]:
             if not k.startswith(author+'-'):continue
             for mode in ['拼音','注音']:
                 a,b=[answers[v][k,mode] for v in versions]
-                assert a[:2]==b[:2],(k,a,b)
+                if not (a[:2]==b[:2]):
+                    raise AssertionError((k,a,b))
                 w.writerow([k,'長詞' if int(k.split('-')[1])<=150 else '日常',mode,*row,*a,b[-1]])

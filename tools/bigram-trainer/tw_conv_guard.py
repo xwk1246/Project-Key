@@ -129,18 +129,22 @@ def convert_line(text, kind, simp_only, opencc_fn=None):
 
 def run_self_tests(ts_table_path):
     simp_only = load_opencc_simp_only(ts_table_path)
-    assert len(simp_only) > MIN_EXPECTED_SIMP_CHARS, f"unexpected simp_only size: {len(simp_only)}"
+    if not (len(simp_only) > MIN_EXPECTED_SIMP_CHARS):
+        raise AssertionError(f"unexpected simp_only size: {len(simp_only)}")
     for sentence in TW_NATIVE_PROTECT_FIXTURES + TW_PROTECT_MORE_FIXTURES:
-        assert convert_line(sentence, "native", simp_only) == sentence, f"native altered: {sentence}"
-        assert classify_sentence(sentence, simp_only) == "trad", f"Taiwan sentence misclassified as simp: {sentence}"
-        assert convert_line(sentence, "mixed", simp_only, lambda _: "CORRUPTED") == sentence, (
-            f"mixed altered trad: {sentence}"
-        )
+        if not (convert_line(sentence, "native", simp_only) == sentence):
+            raise AssertionError(f"native altered: {sentence}")
+        if not (classify_sentence(sentence, simp_only) == "trad"):
+            raise AssertionError(f"Taiwan sentence misclassified as simp: {sentence}")
+        if not (convert_line(sentence, "mixed", simp_only, lambda _: "CORRUPTED") == sentence):
+            raise AssertionError(f"mixed altered trad: {sentence}")
     for simp_sentence, _ in SIMP_CONVERSION_FIXTURES:
-        assert classify_sentence(simp_sentence, simp_only) == "simp", f"simp sentence missed: {simp_sentence}"
-    assert apply_tw_post_fix("佈告欄 臺北 賬號 保溼 牀上 祕密 羣組 竈台 喫飯") == (
+        if not (classify_sentence(simp_sentence, simp_only) == "simp"):
+            raise AssertionError(f"simp sentence missed: {simp_sentence}")
+    if not (apply_tw_post_fix("佈告欄 臺北 賬號 保溼 牀上 祕密 羣組 竈台 喫飯") == (
         "布告欄 台北 帳號 保濕 床上 秘密 群組 灶台 吃飯"
-    )
+    )):
+        raise AssertionError("Failed check: apply_tw_post_fix('佈告欄 臺北 賬號 保溼 牀上 祕密 羣組 竈台 喫飯') == '布告欄 台北 帳號 保濕 床上 秘密 群組 灶台 吃飯'")
     try:
         convert_line("測試", "unknown", simp_only)
         raise AssertionError("expected ValueError for unknown kind")

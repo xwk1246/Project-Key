@@ -1,16 +1,21 @@
+# /// script
+# dependencies = ["lxml>=6.1"]
+# ///
 """Build a sorted IME index from EDRDG JMnedict.xml.gz (CC BY-SA 4.0)."""
 import gzip
 import pathlib
 import sys
 import unicodedata
-import xml.etree.ElementTree as ET
+
+from lxml import etree as ET
+
 
 def hiragana(text):
     return "".join(chr(ord(c) - 96) if "ァ" <= c <= "ヶ" else c
                    for c in unicodedata.normalize("NFKC", text))
 
 def entries(stream):
-    events = ET.iterparse(stream, events=("start", "end"))
+    events = ET.iterparse(stream, resolve_entities="internal", no_network=True, events=("start", "end"))
     _, root = next(events)
     for event, node in events:
         if event != "end" or node.tag != "entry":

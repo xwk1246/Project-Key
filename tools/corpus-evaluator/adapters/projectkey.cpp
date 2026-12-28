@@ -38,6 +38,7 @@ int main(int argc, char** argv) {
   std::shared_ptr<ProjectKey::Bigram> bigram;
   auto chars = std::make_shared<ProjectKey::CharModel>();
   std::shared_ptr<ProjectKey::SentenceModel> sentences;
+  std::shared_ptr<ProjectKey::SentenceModel> bidirectional;
   if (argc >= 3) {
     bigram = std::make_shared<ProjectKey::Bigram>();
     if (!bigram->load(argv[2])) {
@@ -66,6 +67,19 @@ int main(int argc, char** argv) {
         }
         sentences = std::move(modelPtr);
       }
+      if (!std::getenv("PK_NO_BIDIR")) {
+        const char* bidirOverride = std::getenv("PK_BIDIR_PATH");
+        std::string bidirPath = bidirOverride ? std::string(bidirOverride) : (dir + "bidir.bin");
+        if (std::FILE* file = std::fopen(bidirPath.c_str(), "rb")) {
+          std::fclose(file);
+          auto modelPtr = std::make_shared<ProjectKey::SentenceModel>();
+          if (!modelPtr->load(bidirPath) || !modelPtr->isBidirectional()) {
+            std::cerr << "cannot load " << bidirPath << "\n";
+            return 1;
+          }
+          bidirectional = std::move(modelPtr);
+        }
+      }
     }
   }
   std::shared_ptr<ProjectKey::PersonalModel> personal;
@@ -88,6 +102,7 @@ int main(int argc, char** argv) {
                                 chars, argc >= 6 ? std::stod(argv[5]) : ProjectKey::Composer::kCharWeight, personal,
                                 true, false, false, Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout(), romanization);
   if (sentences) composer.setSentenceModel(sentences);
+  if (bidirectional) composer.setBidirectionalModel(bidirectional);
   // PK_DEFER: rerank after the key as a front end does (Composer::refine), timed apart from the
   // key; standard error gets the refine times.
   const bool defer = std::getenv("PK_DEFER") != nullptr;

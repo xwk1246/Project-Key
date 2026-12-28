@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn.functional as F
+from model_source import model_source
 from transformers import BertTokenizerFast, GPT2Config, GPT2LMHeadModel
 
 SIZES = {
@@ -96,12 +97,19 @@ def main():
         pad_token_id=tokenizer.pad_token_id,
         **SIZES[args.size],
     )
-    model = (GPT2LMHeadModel.from_pretrained(args.init) if args.init else GPT2LMHeadModel(config)).to(device)
+
+    def load_checkpoint(path):
+        source, revision = model_source(path)
+        return GPT2LMHeadModel.from_pretrained(
+            source, revision=revision, local_files_only=True, trust_remote_code=False, use_safetensors=True
+        ).to(device)
+
+    model = load_checkpoint(args.init) if args.init else GPT2LMHeadModel(config).to(device)
     print(f"{sum(p.numel() for p in model.parameters()) / 1e6:.1f}M parameters")
 
     teacher = None
     if args.distill_teacher:
-        teacher = GPT2LMHeadModel.from_pretrained(args.distill_teacher).to(device).eval()
+        teacher = load_checkpoint(args.distill_teacher).eval()
         for param in teacher.parameters():
             param.requires_grad_(False)
         print(f"distilling from teacher: {args.distill_teacher} (alpha={args.distill_alpha}, T={args.distill_temp})")

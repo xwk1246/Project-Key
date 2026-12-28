@@ -62,8 +62,10 @@ def main():
 
     inputs = [(register, profile, Path(path), int(n)) for register, profile, path, n in a.input]
     registers = [i[0] for i in inputs]
-    assert len(set(registers)) == len(registers), "one --input per register"
-    assert all(i[1] in ("chat", "formal") for i in inputs), "PROFILE is chat or formal"
+    if not (len(set(registers)) == len(registers)):
+        raise AssertionError("one --input per register")
+    if not (all(i[1] in ("chat", "formal") for i in inputs)):
+        raise AssertionError("PROFILE is chat or formal")
     candidates = []  # (register, source, text_before, unit)
     for register, _, path, _ in inputs:
         for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -138,7 +140,8 @@ def main():
         f.write("id\tregister\tsource\ttext_before\tsentence\tprofile\n")  # sentence stays the fifth column: --exclude reads it there
         for register, profile, _, _ in inputs:
             for i, (_, source, before, unit) in enumerate(groups[register], 1):
-                assert "\t" not in before + source and "|" not in before
+                if not ("\t" not in before + source and "|" not in before):
+                    raise AssertionError("Failed check: '\\t' not in before + source and '|' not in before")
                 f.write(f"{a.prefix}{register}{i:04d}\t{register}\t{source}\t{before}\t{unit}\t{profile}\n")
     a.out.with_suffix(".stats.json").write_text(json.dumps(stats, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(stats, ensure_ascii=False, indent=2))

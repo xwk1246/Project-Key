@@ -147,6 +147,11 @@ fetch_source() {
   step "下載 Project Key $tag 的原始碼"
   mkdir "$src"
   curl -fsSL --retry 3 "https://github.com/$REPO/archive/refs/tags/$tag.tar.gz" | tar -xz -C "$src" --strip-components=1
+  # The settings window's contributor list, which the source leaves out; nothing else needs it.
+  if ! curl -fsSL --retry 3 -o "$work/contributors.tar.gz" "https://github.com/$REPO/releases/download/$tag/contributors.tar.gz" ||
+     ! tar -xzf "$work/contributors.tar.gz" -C "$src/core/data"; then
+    note "無法取得貢獻者名單，「關於」頁面將不顯示名單。"
+  fi
 }
 
 # The build's own errors, which debhelper follows with pages of CMake's compiler checks.
@@ -429,8 +434,10 @@ fi
 step "將 Project Key 加入 Fcitx5 的輸入法"
 profile=$config/fcitx5/profile
 was_running=false
+already_added=false
 pgrep -u "$(id -u)" -x fcitx5 >/dev/null && was_running=true
 if [ -f "$profile" ] && grep -qx 'Name=projectkey' "$profile"; then
+  already_added=true
   note "已加入。"
 else
   # Fcitx5 writes the profile as it exits, so it is stopped before the profile changes.
@@ -525,8 +532,12 @@ row "更新" "curl -fsSL https://github.com/$REPO/releases/latest/download/insta
 row "移除" "curl -fsSL https://raw.githubusercontent.com/$REPO/main/platforms/linux/uninstall.sh | sh"
 printf '  %s╰─%s\n\n' "$dim" "$plain"
 if [ "$graphical" = true ] && command -v projectkey-settings >/dev/null; then
-  # The welcome window: shows the input method added and lets the user try typing.
-  nohup projectkey-settings --welcome >/dev/null 2>&1 &
+  # Fresh install opens the 2-step welcome window; upgrades open the independent post-update summary once.
+  if [ "$already_added" = true ]; then
+    nohup projectkey-settings --whats-new-auto >/dev/null 2>&1 &
+  else
+    nohup projectkey-settings --welcome >/dev/null 2>&1 &
+  fi
 fi
 }
 

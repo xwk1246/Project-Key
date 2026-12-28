@@ -33,7 +33,8 @@ def main(samples_path, model_dir):
         for row in f:
             character, _, index, context = row.rstrip("\n").split("\t")
             if character in converter.char2phonemes and character not in SANDHI:
-                assert context[int(index)] == character, row
+                if not (context[int(index)] == character):
+                    raise AssertionError(row)
                 texts.append(context)
                 positions.append(int(index))
                 characters.append(character)

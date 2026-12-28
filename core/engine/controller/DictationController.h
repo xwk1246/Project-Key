@@ -28,8 +28,19 @@ class DictationController {
   void tick(float level, TimePoint now);
   // Escape while dictating: true when it was dictation's.
   bool escape(TimePoint now);
-  // A key, a modifier or a reset while the key is held: what it recorded is dropped.
+  // While recording, what was said so far, cleaned of fillers, as marked text until the transcription takes its place.
+  void preview(const std::string& text);
+  // The preview, if any, leaves the document; the next brings it back. True when there was one.
+  bool endPreview();
+  // A modifier: while the key is held, what it recorded is dropped with its preview. Otherwise the preview stays, as
+  // the dictation key may be a modifier itself, seen as one too as it ends the recording.
+  void breakHold();
+  // A key or a reset: as breakHold, and the preview leaves the document.
   void interrupt();
+  // Stops any active dictation phase (including hands-free and transcribing) and drops its preview.
+  void stop();
+  // No model could load to transcribe what was recorded, which is lost.
+  void failed();
   // The transcription cleaned of fillers; empty when it was cancelled meanwhile or nothing was recognized.
   std::string finish(const std::string& text);
 
@@ -41,6 +52,7 @@ class DictationController {
 
   DictationState& state_;
   Client& client_;
+  std::string previewed_;  // the marked text preview put in this document
 };
 
 }  // namespace ProjectKey

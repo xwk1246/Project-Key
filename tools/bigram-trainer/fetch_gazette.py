@@ -4,11 +4,12 @@ Usage: fetch_gazette.py <dir> <term> ...
 """
 import concurrent.futures
 import json
-import sys
 import time
 import urllib.parse
-import urllib.request
+import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from https_download import download
 
 API = "https://v2.ly.govapi.tw"
 WORKERS = 3  # a shared volunteer-run service
@@ -17,7 +18,7 @@ WORKERS = 3  # a shared volunteer-run service
 def get(url, attempts=4):
     for attempt in range(attempts):
         try:
-            with urllib.request.urlopen(url, timeout=120) as response:
+            with download(url, timeout=120) as response:
                 return response.read()
         except OSError as error:
             if attempt == attempts - 1:

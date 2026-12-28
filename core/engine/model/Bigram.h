@@ -60,6 +60,8 @@ class Bigram {
   std::optional<uint32_t> id(const std::string& word) const;
   std::optional<double> log10Probability(uint32_t previous, uint32_t next) const;
   std::optional<double> log10Probability(uint32_t first, uint32_t second, uint32_t next) const;
+  // Top next words following `previous` (sorted by descending probability), excluding kBoundary.
+  std::vector<std::string> nextWords(const std::string& previous, size_t maxCount = 12) const;
 
  private:
   std::string_view word(uint32_t id) const;

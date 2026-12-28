@@ -10,6 +10,8 @@
 盲狙	reported: typed as 忙居
 反灰	reported: typed as 反揮
 向量資料庫	reported: typed as 相量資料庫
+列點	ㄌㄧㄝˋ-ㄉㄧㄢˇ	reported: typed as 劣點
+平行化	ㄆㄧㄥˊ-ㄒㄧㄥˊ-ㄏㄨㄚˋ	reported: typed as 平行畫
 
 # Taiwan transport, places, institutions & everyday proper terms missing from base data.txt
 台北車站	taiwan: transport
@@ -66,6 +68,87 @@
 低延遲	tech: systems
 虛擬機	tech: systems
 系統呼叫	tech: OS
+並行化	ㄅㄧㄥˋ-ㄒㄧㄥˊ-ㄏㄨㄚˋ	tech: systems
+向量化	ㄒㄧㄤˋ-ㄌㄧㄤˋ-ㄏㄨㄚˋ	tech: ML
+雲端化	ㄩㄣˊ-ㄉㄨㄢ-ㄏㄨㄚˋ	tech: cloud
+
+# Taiwan official-document (公文) & government agency terms
+鈞部	ㄐㄩㄣ-ㄅㄨˋ	official: gov
+鈞院	ㄐㄩㄣ-ㄩㄢˋ	official: gov
+鈞府	ㄐㄩㄣ-ㄈㄨˇ	official: gov
+貴局	ㄍㄨㄟˋ-ㄐㄩˊ	official: gov
+貴署	ㄍㄨㄟˋ-ㄕㄨˇ	official: gov
+察照	ㄔㄚˊ-ㄓㄠˋ	official: gov
+核轉	ㄏㄜˊ-ㄓㄨㄢˇ	official: gov
+核處	ㄏㄜˊ-ㄔㄨˇ	official: gov
+核付	ㄏㄜˊ-ㄈㄨˋ	official: gov
+惠復	ㄏㄨㄟˋ-ㄈㄨˋ	official: gov
+惠覆	ㄏㄨㄟˋ-ㄈㄨˋ	official: gov
+惠允	ㄏㄨㄟˋ-ㄩㄣˇ	official: gov
+惠請	ㄏㄨㄟˋ-ㄑㄧㄥˇ	official: gov
+敬悉	ㄐㄧㄥˋ-ㄒㄧ	official: gov
+敬洽	ㄐㄧㄥˋ-ㄑㄧㄚˋ	official: gov
+謹陳	ㄐㄧㄣˇ-ㄔㄣˊ	official: gov
+謹訂於	ㄐㄧㄣˇ-ㄉㄧㄥˋ-ㄩˊ	official: gov
+函復	ㄏㄢˊ-ㄈㄨˋ	official: gov
+函報	ㄏㄢˊ-ㄅㄠˋ	official: gov
+函知	ㄏㄢˊ-ㄓ	official: gov
+檢陳	ㄐㄧㄢˇ-ㄔㄣˊ	official: gov
+檢還	ㄐㄧㄢˇ-ㄏㄨㄢˊ	official: gov
+檢具	ㄐㄧㄢˇ-ㄐㄩˋ	official: gov
+隨函	ㄙㄨㄟˊ-ㄏㄢˊ	official: gov
+附件如文	ㄈㄨˋ-ㄐㄧㄢˋ-ㄖㄨˊ-ㄨㄣˊ	official: gov
+合先敘明	ㄏㄜˊ-ㄒㄧㄢ-ㄒㄩˋ-ㄇㄧㄥˊ	official: gov
+茲因	ㄗ-ㄧㄣ	official: gov
+茲為	ㄗ-ㄨㄟˋ	official: gov
+茲據	ㄗ-ㄐㄩˋ	official: gov
+茲檢送	ㄗ-ㄐㄧㄢˇ-ㄙㄨㄥˋ	official: gov
+茲訂於	ㄗ-ㄉㄧㄥˋ-ㄩˊ	official: gov
+茲將	ㄗ-ㄐㄧㄤ	official: gov
+爰依	ㄩㄢˊ-ㄧ	official: gov
+爰請	ㄩㄢˊ-ㄑㄧㄥˇ	official: gov
+爰將	ㄩㄢˊ-ㄐㄧㄤ	official: gov
+爰予	ㄩㄢˊ-ㄩˇ	official: gov
+嗣經	ㄙˋ-ㄐㄧㄥ	official: gov
+業於	ㄧㄝˋ-ㄩˊ	official: gov
+前開	ㄑㄧㄢˊ-ㄎㄞ	official: gov
+上開	ㄕㄤˋ-ㄎㄞ	official: gov
+渠等	ㄑㄩˊ-ㄉㄥˇ	official: gov
+該等	ㄍㄞ-ㄉㄥˇ	official: gov
+逕至	ㄐㄧㄥˋ-ㄓˋ	official: gov
+逕向	ㄐㄧㄥˋ-ㄒㄧㄤˋ	official: gov
+逕赴	ㄐㄧㄥˋ-ㄈㄨˋ	official: gov
+逕由	ㄐㄧㄥˋ-ㄧㄡˊ	official: gov
+逕送	ㄐㄧㄥˋ-ㄙㄨㄥˋ	official: gov
+逕洽	ㄐㄧㄥˋ-ㄑㄧㄚˋ	official: gov
+逕為	ㄐㄧㄥˋ-ㄨㄟˊ	official: gov
+依限	ㄧ-ㄒㄧㄢˋ	official: gov
+彙辦	ㄏㄨㄟˋ-ㄅㄢˋ	official: gov
+彙送	ㄏㄨㄟˋ-ㄙㄨㄥˋ	official: gov
+研處	ㄧㄢˊ-ㄔㄨˇ	official: gov
+線上申辦	ㄒㄧㄢˋ-ㄕㄤˋ-ㄕㄣ-ㄅㄢˋ	official: gov
+訴願人	ㄙㄨˋ-ㄩㄢˋ-ㄖㄣˊ	official: legal
+廢止在案	ㄈㄟˋ-ㄓˇ-ㄗㄞˋ-ㄢˋ	official: gov
+備查在案	ㄅㄟˋ-ㄔㄚˊ-ㄗㄞˋ-ㄢˋ	official: gov
+核定在案	ㄏㄜˊ-ㄉㄧㄥˋ-ㄗㄞˋ-ㄢˋ	official: gov
+登錄在案	ㄉㄥ-ㄌㄨˋ-ㄗㄞˋ-ㄢˋ	official: gov
+列管在案	ㄌㄧㄝˋ-ㄍㄨㄢˇ-ㄗㄞˋ-ㄢˋ	official: gov
+公告周知	ㄍㄨㄥ-ㄍㄠˋ-ㄓㄡ-ㄓ	official: gov
+詳洽	ㄒㄧㄤˊ-ㄑㄧㄚˋ	official: gov
+聯絡窗口	ㄌㄧㄢˊ-ㄌㄨㄛˋ-ㄔㄨㄤ-ㄎㄡˇ	official: gov
+應備文件	ㄧㄥ-ㄅㄟˋ-ㄨㄣˊ-ㄐㄧㄢˋ	official: gov
+申請書表	ㄕㄣ-ㄑㄧㄥˇ-ㄕㄨ-ㄅㄧㄠˇ	official: gov
+繳款書	ㄐㄧㄠˇ-ㄎㄨㄢˇ-ㄕㄨ	official: gov
+請領	ㄑㄧㄥˇ-ㄌㄧㄥˇ	official: gov
+經發局	ㄐㄧㄥ-ㄈㄚ-ㄐㄩˊ	official: agency
+觀旅局	ㄍㄨㄢ-ㄌㄩˇ-ㄐㄩˊ	official: agency
+林保署	ㄌㄧㄣˊ-ㄅㄠˇ-ㄕㄨˇ	official: agency
+水保署	ㄕㄨㄟˇ-ㄅㄠˇ-ㄕㄨˇ	official: agency
+中小署	ㄓㄨㄥ-ㄒㄧㄠˇ-ㄕㄨˇ	official: agency
+動保處	ㄉㄨㄥˋ-ㄅㄠˇ-ㄔㄨˋ	official: agency
+河川局	ㄏㄜˊ-ㄔㄨㄢ-ㄐㄩˊ	official: agency
+裁決處	ㄘㄞˊ-ㄐㄩㄝˊ-ㄔㄨˋ	official: agency
+評選會	ㄆㄧㄥˊ-ㄒㄩㄢˇ-ㄏㄨㄟˋ	official: agency
 
 # Taiwan medical & healthcare terms
 慢箋	medical: prescription

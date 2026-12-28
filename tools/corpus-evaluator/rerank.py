@@ -1,6 +1,6 @@
 """Prototype: rerank Project Key's sentence with a causal language model.
 
-Usage: rerank.py <model> [--slip row|column] [--penalty P ...] [--top K] [--corpus corpus.tsv]
+Usage: rerank.py <model> [--revision FULL_COMMIT_SHA] [--slip row|column] [--penalty P ...] [--top K] [--corpus corpus.tsv]
 
 The engine (adapters/projectkey.cpp with PK_CANDIDATES) gives each segment's
 candidates of the same length. Starting from the engine's sentence, each round
@@ -14,6 +14,8 @@ import csv
 import os
 import random
 import subprocess
+import re
+from pathlib import Path
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -32,9 +34,12 @@ def engine_segments(rows):
 
 
 class Scorer:
-    def __init__(self, name):
+    def __init__(self, name, revision=None):
+        local = Path(name).is_dir()
+        if not local and not re.fullmatch(r"[0-9a-fA-F]{40}", revision or ""):
+            raise ValueError("Remote models require --revision with a full commit SHA")
         self.device = "mps" if torch.backends.mps.is_available() else "cpu"
-        self.tokenizer = AutoTokenizer.from_pretrained(name)
+        self.tokenizer = AutoTokenizer.from_pretrained(name, revision=revision, local_files_only=local, trust_remote_code=False)
         # Some tokenizers (feng-30m-zh-tw) declare no special tokens but have Qwen's.
         end = self.tokenizer.eos_token or "<|endoftext|>"
         if self.tokenizer.pad_token is None:
@@ -42,7 +47,7 @@ class Scorer:
         # Models without a start token score from a leading end-of-text, so the first character counts too.
         starts = self.tokenizer("一")["input_ids"][0] != self.tokenizer("一", add_special_tokens=False)["input_ids"][0]
         self.prefix = "" if starts else end
-        self.model = AutoModelForCausalLM.from_pretrained(name).to(self.device).eval()
+        self.model = AutoModelForCausalLM.from_pretrained(name, revision=revision, local_files_only=local, trust_remote_code=False, use_safetensors=True).to(self.device).eval()
 
     def known(self, text):
         return self.tokenizer.unk_token_id not in self.tokenizer(text, add_special_tokens=False)["input_ids"]
@@ -87,6 +92,7 @@ def rerank(scorer, segments, top, penalty):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("model")
+    parser.add_argument("--revision", help="Full commit SHA for a remote model")
     parser.add_argument("--slip", choices=["row", "column"])
     parser.add_argument("--penalty", type=float, nargs="+", default=[0, 2, 4, 6, 8])
     parser.add_argument("--top", type=int, default=8)
@@ -99,7 +105,7 @@ def main():
         keys = to_keys(row["zhuyin"])
         row["keys"] = slip(keys, args.slip, rng) if args.slip else keys
     segments = engine_segments(rows)
-    scorer = Scorer(args.model)
+    scorer = Scorer(args.model, args.revision)
     chars = sum(len(row["sentence"]) for row in rows)
     base = ["".join(s[0] for s in segs) for segs in segments]
     print(f"engine: {sum(r['sentence'] == t for r, t in zip(rows, base))}/{len(rows)}")

@@ -32,24 +32,7 @@ MCB_SRC="
   $MCB/Source/Engine/Mandarin/Mandarin.cpp
   $MCB/Source/Engine/gramambular2/reading_grid.cpp
 "
-CORE_SRC="
-  ../../core/engine/model/Lexicon.cpp
-  ../../core/engine/model/LatticeDecoder.cpp
-  ../../core/engine/engines/Composer.cpp
-  ../../core/engine/engines/GridComposer.cpp
-  ../../core/engine/engines/zhuyin/ZhuyinComposer.cpp
-  ../../core/engine/engines/pinyin/Reading.cpp
-  ../../core/engine/engines/pinyin/PinyinIndex.cpp
-  ../../core/engine/engines/pinyin/PinyinComposer.cpp
-  ../../core/engine/engines/japanese/JapaneseComposer.cpp
-  ../../core/engine/model/Bigram.cpp
-  ../../core/engine/model/CharModel.cpp
-  ../../core/engine/model/SentenceModel.cpp
-  ../../core/engine/model/PersonalModel.cpp
-  ../../core/engine/model/UserChoices.cpp
-  ../../core/engine/model/MixedWords.cpp
-  ../../core/engine/model/InputMacro.cpp
-"
+CORE_SRC=$(find ../../core/engine/engines ../../core/engine/model -name '*.cpp')
 
 # shellcheck disable=SC2086
 em++ -std=c++20 -O2 \

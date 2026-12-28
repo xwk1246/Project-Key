@@ -8,9 +8,10 @@
 - common words that lose to their own characters (McBopomofo #889, a score formula broken in a
   Python 3 port), so the sentence is typed character by character;
 - optional --reported <reported-terms.tsv>: curated reachability regression guard;
-- optional --rejected <rejected-terms.tsv>: curated drop/floor regression guard.
+- optional --rejected <rejected-terms.tsv>: curated drop/floor regression guard;
+- optional --punctuation <standard-punctuation.txt>: its marks come first, in its order.
 
-Usage: check-dictionary.py [--reported FILE] [--rejected FILE] <data.txt>...
+Usage: check-dictionary.py [--reported FILE] [--rejected FILE] [--punctuation FILE] <data.txt>...
 (exits 1 on the first file with a fault)
 """
 import argparse
@@ -100,7 +101,26 @@ def check_rejected(rejected_path, rows):
     return faults
 
 
-def check(path, reported_path=None, rejected_path=None):
+def read_punctuation(path):
+    """{reading: its marks in file order, each once}. The full-width space is a mark, so only ' ' separates."""
+    marks = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("_"):
+                reading, mark, _ = line.split(" ")
+                marks.setdefault(reading, {})[mark] = None
+    return {reading: list(found) for reading, found in marks.items()}
+
+
+def check_punctuation(punctuation_path, data_path):
+    data, listed = read_punctuation(data_path), read_punctuation(punctuation_path)
+    if not listed:
+        return [f"{punctuation_path} lists no punctuation"]
+    return [f"{reading}: {' '.join(data.get(reading, []))} does not start with {' '.join(marks)}"
+            for reading, marks in listed.items() if data.get(reading, [])[:len(marks)] != marks]
+
+
+def check(path, reported_path=None, rejected_path=None, punctuation_path=None):
     faults, rows, readings = [], {}, []
     with open(path, encoding="utf-8") as f:
         for number, line in enumerate(f, 1):
@@ -141,6 +161,8 @@ def check(path, reported_path=None, rejected_path=None):
         faults.extend(check_reported(reported_path, rows))
     if rejected_path:
         faults.extend(check_rejected(rejected_path, rows))
+    if punctuation_path:
+        faults.extend(check_punctuation(punctuation_path, path))
     return faults
 
 
@@ -149,11 +171,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reported", help="Path to reported-terms.tsv reachability guard")
     parser.add_argument("--rejected", help="Path to rejected-terms.tsv rejection/floor guard")
+    parser.add_argument("--punctuation", help="Path to standard-punctuation.txt candidate order guard")
     parser.add_argument("dictionaries", nargs="+", help="data.txt files to check")
     args = parser.parse_args()
     failed = False
     for path in args.dictionaries:
-        faults = check(path, args.reported, args.rejected)
+        faults = check(path, args.reported, args.rejected, args.punctuation)
         print(f"{path}: {'ok' if not faults else f'{len(faults)} faults'}")
         for fault in faults[:50]:
             print("  " + fault)

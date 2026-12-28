@@ -55,9 +55,10 @@ checks real key sequences, commits, private mode, reconversion and corrections.
 The [EDRDG name dictionary](https://www.edrdg.org/enamdict/enamdict_doc.html) is a separate
 memory-mapped index. To update it, download [the XML archive](https://www.edrdg.org/pub/Nihongo/JMnedict.xml.gz),
 update the attribution and run the following command from the repository root.
+The command uses uv to install the declared lxml dependency (6.1 or newer).
 
 ```sh
-python3 tools/bigram-trainer/jmnedict.py JMnedict.xml.gz
+uv run --script tools/bigram-trainer/jmnedict.py JMnedict.xml.gz
 ```
 
 The 2026-12-17 archive SHA-256 was `1d6a1175854df686f9d074fc4016d12833573b03c1a0b076a194f00fe6f988a6`.

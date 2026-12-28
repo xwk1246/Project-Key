@@ -13,6 +13,8 @@
 
 namespace ProjectKey {
 
+inline constexpr int kSpeechSampleRate = 16000;  // what both speech models record in (SpeechModel::sampleRate)
+
 // Dictation under way, shared by the sessions as the one microphone and speech model are
 // (Controller::dictationKey).
 struct DictationState {
@@ -27,6 +29,9 @@ struct DictationState {
   float level = 0;          // the bars', smoothed from the microphone's
   bool heard = false;       // the microphone rose above kSilentLevel since recording started
   bool confirming = false;  // Escape once in a long hands-free recording: a second cancels it
+  // False once the app ended the preview's marked text itself (Controller::dictationPreviewEnded). Some apps keep
+  // that as text, so another preview could be left in the document as well.
+  bool previews = true;
 };
 
 // The longest recording: dictation stops and transcribes at it.
@@ -64,6 +69,27 @@ inline std::string CleanDictation(const std::string& text) {
   }
   while (!out.empty() && out.back() == ' ') out.pop_back();
   return out.empty() && !text.empty() ? text : out;
+}
+
+// The energy of every 10 ms of a recording, averaged over the 300 ms around it: lowest in the middle of a pause.
+inline std::vector<double> SmoothedEnergy(const std::vector<float>& samples, int sampleRate) {
+  const size_t hop = static_cast<size_t>(sampleRate) / 100;
+  std::vector<double> energy(samples.size() / hop);
+  for (size_t f = 0; f < energy.size(); f++) {
+    double sum = 0;
+    for (size_t i = f * hop; i < (f + 1) * hop; i++) sum += double(samples[i]) * samples[i];
+    energy[f] = sum / static_cast<double>(hop);
+  }
+  std::vector<double> smooth(energy.size());  // numpy convolve mode='same', as BlackBear's upstream cuts
+  for (size_t f = 0; f < energy.size(); f++) {
+    double sum = 0;
+    for (int j = -15; j < 15; j++) {
+      std::ptrdiff_t at = static_cast<std::ptrdiff_t>(f) + j;
+      if (at >= 0 && at < static_cast<std::ptrdiff_t>(energy.size())) sum += energy[static_cast<size_t>(at)];
+    }
+    smooth[f] = sum / 30;
+  }
+  return smooth;
 }
 
 // A recording without its silence at either end (kSilentLevel, in 20 ms frames), keeping a little

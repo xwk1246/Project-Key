@@ -9,6 +9,7 @@
 namespace ProjectKey {
 
 inline constexpr std::string_view kMacroPrefix = "MACRO@";
+inline bool IsMacro(std::string_view rawValue) { return rawValue.starts_with(kMacroPrefix); }
 
 // The text `macro` stands for at the local time `now`, or `macro` itself when it is no macro
 // known here (McBopomofoLM then drops it).

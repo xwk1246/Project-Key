@@ -13,8 +13,9 @@ reading differs from the usual keyed one.
 import csv
 import math
 import sys
-import urllib.request
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from https_download import download
 
 HETEROPHONY = ["heterophony1.list", "heterophony2.list", "heterophony3.list"]
 MCB_FILES = ["BPMFMappings.txt", "BPMFBase.txt", "phrase.occ", *HETEROPHONY]
@@ -38,7 +39,8 @@ def fetch_data():
         path = CACHE / name
         if not path.exists():
             url = f"https://raw.githubusercontent.com/openvanilla/McBopomofo/{MCB_COMMIT}/Source/Data/{name}"
-            urllib.request.urlretrieve(url, path)
+            with download(url) as response:
+                path.write_bytes(response.read())
     return CACHE
 
 

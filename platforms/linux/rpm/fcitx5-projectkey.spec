@@ -74,6 +74,8 @@ rm -f %{buildroot}/usr/share/icons/hicolor/icon-theme.cache
 /usr/share/fcitx5/projectkey/OPENCC-LICENSE.txt
 /usr/share/fcitx5/projectkey/english-words.txt
 /usr/share/fcitx5/projectkey/SCOWL-LICENSE.txt
+/usr/share/fcitx5/projectkey/licenses.json
+/usr/share/fcitx5/projectkey/THIRD_PARTY_NOTICES.md
 
 %files data
 /usr/share/fcitx5/projectkey
@@ -87,3 +89,5 @@ rm -f %{buildroot}/usr/share/icons/hicolor/icon-theme.cache
 %exclude /usr/share/fcitx5/projectkey/OPENCC-LICENSE.txt
 %exclude /usr/share/fcitx5/projectkey/english-words.txt
 %exclude /usr/share/fcitx5/projectkey/SCOWL-LICENSE.txt
+%exclude /usr/share/fcitx5/projectkey/licenses.json
+%exclude /usr/share/fcitx5/projectkey/THIRD_PARTY_NOTICES.md

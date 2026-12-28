@@ -47,6 +47,16 @@ class GridComposer : public IComposer {
 
   // The readings from `from` up to `to`, joined as the grid joins a word's.
   std::string readingsBetween(size_t from, size_t to) const;
+  // Whether the readings from `from` up to `to` are all of words, none of punctuation.
+  bool spellsWords(size_t from, size_t to) const;
+  // Adds to word and reading what wordIn's range takes of the segment, whose reading is `spelled`: false when its
+  // text is not a character per reading, which leaves nothing to tell them apart by.
+  bool appendPart(const Segment& segment, const std::string& spelled, size_t from, size_t to, std::string& word,
+                  std::string& reading) const;
+  // The user model and the user's choices learn a pick that is not `displaced`, what was there, after what the walk
+  // has before it.
+  void learnChoice(size_t start, size_t length, const std::string& reading, const std::string& value,
+                   const std::string& displaced);
   // The spans a segment's candidates come from, longest first: those starting where it starts, or with
   // fromEnd those ending where it ends. add(from, to, skip) lists one span's candidates, leaving out skip:
   // the word the walk picked for the segment, put first when longer spans would push it down.

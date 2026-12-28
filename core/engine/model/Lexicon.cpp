@@ -1,3 +1,4 @@
+#include "common/SharedPhrases.h"
 #include "model/Lexicon.h"
 
 #include <algorithm>
@@ -25,7 +26,8 @@
 #include "Mandarin/Mandarin.h"
 #include "common/Utf8.h"
 #include "gramambular2/reading_grid.h"
-#include "engines/pinyin/PinyinIndex.h"
+#include "model/PinyinIndex.h"
+#include "model/Punctuation.h"
 
 namespace ProjectKey {
 
@@ -33,9 +35,12 @@ namespace {
 
 constexpr char kSeparator = '-';
 constexpr double kReadingFloorScore = -6.5;
+// Matches FLOOR = -6.8 in tools/bigram-trainer/supplement.py while keeping scored readings like 血 ㄒㄩㄝˋ (-6.62) non-rare.
+constexpr double kExactReadingFloor = -6.75;
 constexpr double kReadingDeadzone = -1.5;
 constexpr double kReadingMassWeight = 0.5;
 constexpr double kRareMassRatio = -1.5;
+constexpr double kRareFloorMassRatio = -2.4;
 constexpr uint64_t kPriorRareBit = uint64_t{1} << 63;
 constexpr uint64_t kPriorKeyMask = ~kPriorRareBit;
 constexpr double kEmojiScore = -10.0;
@@ -66,6 +71,14 @@ std::vector<std::string> Split(const std::string& text, char separator) {
 std::string StripBom(std::string text) {
   if (text.rfind("\xEF\xBB\xBF", 0) == 0) text.erase(0, 3);
   return text;
+}
+
+// A file can outlive its keyboard layout. Prefer portable Hanyu, then legacy spellings.
+std::string PhraseGrid(Romanization layout, const std::string& reading) {
+  auto grid = Reading::ToGridReading(Romanization::kHanyu, reading);
+  if (grid.empty() && layout != Romanization::kNone && layout != Romanization::kHanyu)
+    grid = Reading::ToGridReading(layout, reading);
+  return grid;
 }
 
 bool IsRomanized(const std::string& reading) {
@@ -121,8 +134,7 @@ std::pair<int, std::string> FirstBadLine(const std::string& text, const std::str
     }
     std::string where = name + "第 " + std::to_string(number) + " 行的";
     if (IsRomanized(reading)) {
-      if (romanization == Romanization::kNone) return {number, where + "拼音「" + reading + "」用注音時不會出現"};
-      if (Reading::ToGridReading(romanization, reading).empty()) return {number, where + "拼音「" + reading + "」無法辨識，不會出現"};
+      if (PhraseGrid(romanization, reading).empty()) return {number, where + "拼音「" + reading + "」無法辨識，不會出現"};
     } else if (!valid) {
       return {number, where + "注音「" + reading + "」無法辨識，不會出現"};
     }
@@ -548,8 +560,16 @@ void Lexicon::buildReadingPriors() const {
             if (bestMass > 0.0) {
               double massRatio = myMass > 0.0 ? std::log10(myMass / bestMass) : -LatticeDecoder::kReadingCap;
               if (s <= kReadingFloorScore) penalty = std::min(penalty, kReadingMassWeight * massRatio);
-              rare = s <= kReadingFloorScore && raw <= -LatticeDecoder::kReadingCap && massRatio <= kRareMassRatio &&
-                     std::string_view("的得地").find(utf8) == std::string_view::npos;
+              // A floor reading (-6.8) of a mid-frequency character (bestSingle < -3.3) can never
+              // reach raw <= -kReadingCap (-3.5), so also flag exact-floor readings (<= -6.75)
+              // whose single-char gap passes the deadzone and whose phrase mass is vanishingly
+              // small (<= 1/250 of main), without flagging scored readings like 血 ㄒㄩㄝˋ (-6.62).
+              const bool rareGap = raw <= -LatticeDecoder::kReadingCap
+                                       ? s <= kReadingFloorScore && massRatio <= kRareMassRatio
+                                       : s <= kExactReadingFloor && raw <= kReadingDeadzone &&
+                                             massRatio <= kRareFloorMassRatio;
+              rare = rareGap &&
+                     std::string_view("的得地哪誰").find(utf8) == std::string_view::npos;
             }
           }
         }
@@ -694,16 +714,16 @@ Lexicon::ReadingPrior Lexicon::readingPrior(const std::string& reading, const st
   return {};
 }
 
-void Lexicon::loadUserPhrases(const std::string& path, const std::string& excludedPath, Romanization romanization) {
+void Lexicon::loadUserPhrases(const std::string& path, const std::string& excludedPath, Romanization romanization, const std::string& aliases) {
   auto inZhuyin = [&](const std::string& text) {
-    if (romanization == Romanization::kNone) return text;
+    if (japanese_) return text;
     std::istringstream lines(text);
     std::string zhuyin;
     for (std::string line; std::getline(lines, line);) {
       std::istringstream columns(line);
       std::string word, reading;
       std::string grid = columns >> word >> reading && word[0] != '#' && IsRomanized(reading)
-                             ? Reading::ToGridReading(romanization, reading)
+                             ? PhraseGrid(romanization, reading)
                              : "";
       if (grid.empty()) {
         zhuyin += line + '\n';
@@ -739,8 +759,23 @@ void Lexicon::loadUserPhrases(const std::string& path, const std::string& exclud
   std::pair<int, std::string> phrasesInferErr{0, ""}, excludedInferErr{0, ""};
   if (!japanese_) {
     std::string_view lexiconContent = file_.data() ? std::string_view(file_.data(), file_.length()) : std::string_view();
+    auto filter = [&](std::string& text) {
+      std::istringstream lines(text);
+      text.clear();
+      for (std::string line; std::getline(lines, line);) {
+        SharedPhrase phrase(line);
+        if (!phrase.word.empty() && !phrase.reading.empty()) {
+          bool enabled = romanization == Romanization::kNone ? phrase.zhuyin : phrase.pinyin;
+          line = enabled ? phrase.word + " " + phrase.reading : "";
+        }
+        text += line + '\n';
+      }
+    };
+    filter(phrases);
+    filter(excluded);
     ResolveWordOnlyFiles(phrases, excluded, lexiconContent, pages_, phrasesInferErr, excludedInferErr);
   }
+  if (japanese_ && !aliases.empty()) phrases += "\n" + aliases;
   std::string phrasesText = inZhuyin(phrases), excludedText = inZhuyin(excluded);
   userPhrases_.close();
   excludedPhrases_.close();
@@ -852,6 +887,21 @@ std::vector<Formosa::Gramambular2::LanguageModel::Unigram> Lexicon::getUnigrams(
     return group < emojiGroups_.size() ? list(emojiGroups_[group].second) : unigrams;
   }
   if (IsLiteral(key)) return {Unigram(key.substr(sizeof(kLiteral) - 1), 0)};
+  if (!japanese_) {
+    if (auto marks = Punctuation::Marks(key); !marks.empty()) {
+      const std::string& userKey = Punctuation::UserReading(key);
+      std::unordered_set<std::string> excludedValues;
+      for (const Unigram& u : excludedPhrases_.getUnigrams(userKey)) excludedValues.insert(u.value());
+      std::unordered_set<std::string> inserted;
+      unigrams = filterAndTransformUnigrams(userPhrases_.getUnigrams(userKey), excludedValues, inserted);
+      std::vector<Unigram> built;
+      built.reserve(marks.size());
+      for (std::string_view mark : marks) built.emplace_back(std::string(mark), 0.0);
+      auto rest = filterAndTransformUnigrams(built, excludedValues, inserted);
+      unigrams.insert(unigrams.end(), std::make_move_iterator(rest.begin()), std::make_move_iterator(rest.end()));
+      return unigrams;
+    }
+  }
   // Keep the upstream precedence and score adjustment for user overlays.
   if (!flat_.loaded() || key == " " || userPhrases_.hasUnigrams(key) || excludedPhrases_.hasUnigrams(key)) {
     unigrams = McBopomofoLM::getUnigrams(key);
@@ -865,6 +915,13 @@ std::vector<Formosa::Gramambular2::LanguageModel::Unigram> Lexicon::getUnigrams(
     std::unordered_set<std::string> inserted;
     unigrams = filterAndTransformUnigrams(unigrams, {}, inserted);
   }
+  if (!japanese_) {
+    auto hidden = [&](const Unigram& unigram) {
+      return IsSimplifiedCharacter(unigram.value()) && !isUserPhrase(key, unigram.value());
+    };
+    // hasUnigrams() promises a word: a reading left with none (the rest excluded) keeps them.
+    if (!std::all_of(unigrams.begin(), unigrams.end(), hidden)) std::erase_if(unigrams, hidden);
+  }
   for (Unigram& unigram : unigrams) {
     if (!japanese_ && IsOutsideBig5Character(unigram.value()) && !isUserPhrase(key, unigram.value())) {
       unigram = Unigram(unigram.value(), unigram.score() - kOutsideBig5Penalty, unigram.rawValue());
@@ -872,7 +929,7 @@ std::vector<Formosa::Gramambular2::LanguageModel::Unigram> Lexicon::getUnigrams(
   }
   for (size_t i = 0; juche_ && i < unigrams.size(); i++) {
     const std::string& raw = unigrams[i].rawValue();
-    if (!raw.starts_with(kMacroPrefix) || !(raw.ends_with("_MEDIUM_JAPANESE") || raw.ends_with("_YEAR_JAPANESE"))) continue;
+    if (!IsMacro(raw) || !(raw.ends_with("_MEDIUM_JAPANESE") || raw.ends_with("_YEAR_JAPANESE"))) continue;
     std::string macro = raw.substr(0, raw.size() - std::string_view("JAPANESE").size()) + "JUCHE";
     std::string value = convertMacro(macro);
     if (value == macro) continue;
@@ -924,7 +981,7 @@ std::vector<Formosa::Gramambular2::LanguageModel::Unigram> Lexicon::getUnigrams(
 }
 
 bool Lexicon::isUserPhrase(const std::string& reading, const std::string& value) {
-  auto own = userPhrases_.getUnigrams(reading);
+  auto own = userPhrases_.getUnigrams(Punctuation::UserReading(reading));
   return std::any_of(own.begin(), own.end(), [&](const auto& unigram) { return unigram.value() == value; });
 }
 
@@ -932,6 +989,9 @@ bool Lexicon::hasUnigrams(const std::string& key) {
   if (key == kEmojiGroups || key == kEmojiGroupsAlone) return !emojiGroups_.empty();
   if (key.rfind(kEmojiList, 0) == 0) return std::strtoul(key.c_str() + sizeof(kEmojiList) - 1, nullptr, 10) < emojiGroups_.size();
   if (key.rfind(kLiteral, 0) == 0) return IsLiteral(key);
+  if (!japanese_ && !Punctuation::Marks(key).empty()) {
+    return !excludedPhrases_.hasUnigrams(Punctuation::UserReading(key)) || !getUnigrams(key).empty();
+  }
   if (flat_.loaded() && key != " " && !excludedPhrases_.hasUnigrams(key)) {
     const auto range = flat_.find(key);
     return range.first != range.end || userPhrases_.hasUnigrams(key) || findEmoji(key) != nullptr;

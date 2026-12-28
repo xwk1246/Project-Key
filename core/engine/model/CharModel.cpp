@@ -62,6 +62,39 @@ std::optional<double> Find(const CharModel::Table& table, uint64_t key) {
   return value;
 }
 
+template <class Emit>
+void ScanRange(const CharModel::Table& table, uint64_t minKey, uint64_t maxKey, Emit&& emit) {
+  if (table.count == 0) return;
+  const auto g = std::lower_bound(table.groups.begin(), table.groups.end(), minKey);
+  size_t grp = g == table.groups.begin() ? 0 : static_cast<size_t>(g - table.groups.begin()) - 1;
+  bool firstGroup = true;
+  constexpr uint64_t kMask = (uint64_t{1} << CharModel::kBits) - 1;
+  for (; grp * CharModel::kGroup < table.count; ++grp) {
+    const size_t first = grp * CharModel::kGroup;
+    const size_t end = std::min(first + CharModel::kGroup, table.count);
+    const char* block = table.reads->view(table.data + first * sizeof(CharModel::Record),
+                                          (end - first) * sizeof(CharModel::Record));
+    size_t low = first;
+    if (firstGroup) {
+      firstGroup = false;
+      size_t high = end;
+      while (low < high) {
+        const size_t mid = low + (high - low) / 2;
+        if (KeyAt(block + (mid - first) * sizeof(CharModel::Record)) < minKey) low = mid + 1;
+        else high = mid;
+      }
+    }
+    for (size_t i = low; i < end; ++i) {
+      const char* record = block + (i - first) * sizeof(CharModel::Record);
+      const uint64_t k = KeyAt(record);
+      if (k > maxKey) return;
+      float value;
+      std::memcpy(&value, record + offsetof(CharModel::Record, value), sizeof value);
+      emit(static_cast<uint32_t>(k & kMask), static_cast<double>(value));
+    }
+  }
+}
+
 }  // namespace
 
 bool CharModel::load(const std::string& path) {
@@ -169,6 +202,39 @@ double CharModel::probability(uint32_t first, uint32_t second, uint32_t next) co
   if (!backoff) return probability(second, next);
   double kept = Find(trigrams_, context << kBits | next).value_or(0);
   return kept + *backoff * probability(second, next);
+}
+
+double CharModel::continuations(uint32_t first, uint32_t second, std::vector<Continuation>& deltas) const {
+  deltas.clear();
+  bool hasTri = false;
+  double triBackoff = 1.0;
+  if (findEntry(first)) {
+    const uint64_t triCtx = (static_cast<uint64_t>(first) << kBits) | second;
+    if (std::optional<double> backoff = Find(trigramContexts_, triCtx)) {
+      hasTri = true;
+      triBackoff = *backoff;
+    }
+  }
+  bool hasBi = false;
+  double biBackoff = 1.0;
+  if (const Entry* sec = findEntry(second); sec && sec->backoff >= 0) {
+    hasBi = true;
+    biBackoff = sec->backoff;
+  }
+  constexpr uint64_t kMask = (uint64_t{1} << kBits) - 1;
+  if (hasBi) {
+    const uint64_t biBase = static_cast<uint64_t>(second) << kBits;
+    ScanRange(bigrams_, biBase, biBase | kMask, [&](uint32_t cp, double v) {
+      deltas.push_back({cp, triBackoff * v});
+    });
+  }
+  if (hasTri) {
+    const uint64_t triBase = ((static_cast<uint64_t>(first) << kBits) | second) << kBits;
+    ScanRange(trigrams_, triBase, triBase | kMask, [&](uint32_t cp, double v) {
+      deltas.push_back({cp, v});
+    });
+  }
+  return triBackoff * biBackoff;
 }
 
 }  // namespace ProjectKey

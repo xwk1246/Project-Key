@@ -103,6 +103,9 @@ def main():
     p.add_argument("--primary", type=Path, help="mac: this system's finished primary-condition out.tsv; rows with the same input take its output")
     p.add_argument("--probe", type=int, default=0, help="mac, with --primary: type this many of the other rows first, and the rest only if one differs")
     a = p.parse_args()
+    a.bin = a.bin.resolve(strict=True)
+    if a.chat_bin:
+        a.chat_bin = a.chat_bin.resolve(strict=True)
 
     testset_sha = check_frozen(a.testset)
     with a.testset.open(encoding="utf-8", newline="") as f:
@@ -188,7 +191,7 @@ def main():
                 if driver.suffix == ".app":
                     # imedrive.app (mac/build.sh), launched through LaunchServices so input methods see its bundle identifier;
                     # `open` does not pass imedrive's exit status on, so a stopped run shows up as missing rows below
-                    command = ["open", "-W", "-n", driver, "--args"] + args
+                    command = ["/usr/bin/open", "-W", "-n", driver, "--args"] + args
                 else:
                     command = [driver] + args
                 result = subprocess.run([str(c) for c in command])
@@ -228,7 +231,8 @@ def main():
     with a.out.open("w", encoding="utf-8", newline="\n") as f:
         f.write("id\toutput\tms" + ("\ttyped" if a.primary else "") + "\n")
         for r, (text, ms) in zip(rows, outputs):
-            assert "\t" not in text and "\n" not in text
+            if not ("\t" not in text and "\n" not in text):
+                raise AssertionError("Failed check: '\\t' not in text and '\\n' not in text")
             f.write(f"{r['id']}\t{text}\t{ms:.3f}" + (f"\t{int(r['id'] in typed)}" if a.primary else "") + "\n")
     meta["finished"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     meta["rows"] = len(rows)

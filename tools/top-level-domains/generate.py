@@ -8,7 +8,10 @@ Usage: generate.py <out.inc> [tlds-alpha-by-domain.txt]
 Without the second argument the list is downloaded from https://data.iana.org/TLD/tlds-alpha-by-domain.txt.
 """
 import sys
-import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from https_download import download
 
 URL = "https://data.iana.org/TLD/tlds-alpha-by-domain.txt"
 
@@ -18,7 +21,7 @@ def main():
         with open(sys.argv[2], encoding="ascii") as f:
             lines = f.read().splitlines()
     else:
-        with urllib.request.urlopen(URL) as response:
+        with download(URL) as response:
             lines = response.read().decode("ascii").splitlines()
     version = lines[0].lstrip("# ") if lines and lines[0].startswith("#") else "unknown version"
     domains = sorted({line.strip().lower() for line in lines if line.strip() and not line.startswith("#")})

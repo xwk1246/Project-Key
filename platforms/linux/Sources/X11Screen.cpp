@@ -103,6 +103,9 @@ class X11Screen final : public Screen {
   }
   std::unique_ptr<Window> createWindow(std::function<void()> exposed, std::function<void()> moved) override;
   fcitx::Rect caret(const fcitx::InputContext&, const fcitx::Rect& anchor) const override { return anchor; }
+  bool repeatsOldCaret() const override { return true; }
+  bool canDrag() const override { return true; }
+  void flush() override { xcb_flush(connection_); }
   // shortcut: the whole X screen is the work area, so a panel can overlap a dock or straddle monitors; use RandR and _NET_WORKAREA if that shows.
   int width() const override { return screen_->width_in_pixels; }
   int height() const override { return screen_->height_in_pixels; }
@@ -153,6 +156,7 @@ class X11Window final : public Window {
   xcb_window_t id_ = 0;
   cairo_surface_t* surface_ = nullptr;
   std::function<void()> exposed_;
+  int blurRadius_ = -1;
 };
 
 X11Screen::X11Screen(fcitx::EventLoop& loop, xcb_connection_t* connection, int screenNumber) : connection_(connection) {
@@ -216,6 +220,15 @@ void X11Screen::sync() {
           break;
         }
       }
+    } else if (type == XCB_BUTTON_PRESS) {
+      auto* button = reinterpret_cast<xcb_button_press_event_t*>(event);
+      for (X11Window* window : windows) {
+        if (window->id_ != button->event) continue;
+        if (button->detail == XCB_BUTTON_INDEX_1 && window->pressed) {
+          window->pressed(button->event_x, button->event_y, button->root_x, button->root_y);
+        }
+        break;
+      }
     } else if (type == XCB_BUTTON_RELEASE) {
       auto* button = reinterpret_cast<xcb_button_release_event_t*>(event);
       for (X11Window* window : windows) {
@@ -230,10 +243,10 @@ void X11Screen::sync() {
     } else if (type == XCB_MOTION_NOTIFY) {
       auto* motion = reinterpret_cast<xcb_motion_notify_event_t*>(event);
       for (X11Window* window : windows) {
-        if (window->id_ == motion->event && window->moved) {
-          window->moved(motion->event_x, motion->event_y);
-          break;
-        }
+        if (window->id_ != motion->event) continue;
+        if (window->dragged) window->dragged(motion->root_x, motion->root_y);
+        if (window->moved) window->moved(motion->event_x, motion->event_y);
+        break;
       }
     } else if (type == XCB_LEAVE_NOTIFY) {
       auto* leave = reinterpret_cast<xcb_leave_notify_event_t*>(event);
@@ -298,10 +311,11 @@ void X11Window::place(const Frame& to) {
                        XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT |
                            XCB_CONFIG_WINDOW_STACK_MODE,
                        values);
+  int nextRadius = static_cast<int>(std::lround(cornerRadius * screen_.scale_));
   bool resized = width != frame.width || height != frame.height;
   if (resized) cairo_xcb_surface_set_size(surface_, width, height);
   frame = {to.x, to.y, width, height};
-  if (resized && blurred) setBlur(true);
+  if ((resized || nextRadius != blurRadius_) && blurred) setBlur(true);
 }
 
 void X11Window::map(fcitx::InputContext&) {
@@ -323,12 +337,14 @@ void X11Window::setBlur(bool on) {
   bool was = blurred;
   blurred = on;
   if (!on) {
+    blurRadius_ = -1;
     xcb_delete_property(screen_.connection_, id_, screen_.blurAtom_);
     // Without blur the alpha is painted, so a fade's last opacity must not stay on the window.
     if (was) xcb_delete_property(screen_.connection_, id_, screen_.opacityAtom_);
     return;
   }
-  int radius = static_cast<int>(std::lround(kWindowRadius * screen_.scale_));
+  int radius = static_cast<int>(std::lround(cornerRadius * screen_.scale_));
+  blurRadius_ = radius;
   radius = std::min({radius, frame.width / 2, frame.height / 2});
   std::vector<uint32_t> rects;
   auto add = [&](int x, int y, int w, int h) {

@@ -60,12 +60,19 @@ def speech():
         if not fresh or len(got) < 50:
             break
         page += 1
+    previous = set()
+    path = os.path.join(OUT, "speech.jsonl")
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as records:
+            previous = {json.loads(row)["url"] for row in records if row.strip()}
     for url, (held, published, gazette) in sorted(docs.items()):
         paras = []
         try:
             text = web.get(url)
         except requests.HTTPError as e:  # the agenda list names some text files the server does not have
-            print("skipped", url, e, file=sys.stderr)
+            if e.response is None or e.response.status_code != 404 or url in previous:
+                raise
+            print("no published transcript", url, file=sys.stderr)
             continue
         for line in text.split("\n"):
             m = SPEAKER.match(line.strip())
@@ -73,6 +80,8 @@ def speech():
                 paras.append(m.group(2))
         if paras:
             out.append(dict(url=url, gazette=gazette, held=held, published=published, body="\n".join(paras)))
+    if not out:
+        raise SystemExit("No speech records collected. No files replaced.")
     write("speech.jsonl", out)
 
 
@@ -94,7 +103,8 @@ def wiki_api(**params):
 
 
 def wiki():
-    assert SINCE and UNTIL != "9999", "wiki needs --since and --until"
+    if not (SINCE and UNTIL != "9999"):
+        raise AssertionError("wiki needs --since and --until")
     created, cont = [], {}
     while True:
         d = wiki_api(action="query", list="recentchanges", rctype="new", rcnamespace=0, rcshow="!redirect|!bot", rclimit=500, rcdir="newer",

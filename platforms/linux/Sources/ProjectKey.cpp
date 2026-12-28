@@ -29,13 +29,19 @@
 #include <fcitx/statusarea.h>
 #include <fcitx/text.h>
 #include <fcitx/userinterfacemanager.h>
+#include <fcntl.h>
 #include <notifications_public.h>
+#include <spawn.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+extern char** environ;
 #define explicit xkb_explicit  // xkb.h names a field explicit, a keyword in C++
 #include <xcb/xkb.h>
 #undef explicit
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <chrono>
 #include <cmath>
@@ -45,6 +51,7 @@
 #include <cstring>
 #include <filesystem>
 #include <cctype>
+#include <cerrno>
 #include <functional>
 #include <map>
 #include <memory>
@@ -56,17 +63,15 @@
 #include <vector>
 
 #ifdef PROJECTKEY_ADVANCED_MODEL
-#include <fcntl.h>
 #include <signal.h>
-#include <spawn.h>
-#include <sys/wait.h>
 
+#include "speech/DictationPreview.h"
 #include "speech/Microphone.h"
 #include "speech/SpeechProtocol.h"
-
-extern char** environ;
 #endif
 #include "controller/Controller.h"
+#include "controller/InPlaceReview.h"
+#include "CommitBatch.h"
 #include "DictationShortcut.h"
 #include "common/CaretTracker.h"
 #include "common/InputMenu.h"
@@ -78,6 +83,12 @@ namespace ProjectKey {
 
 namespace {
 
+bool PrefixRefineEnabled() {
+  static const char* value = std::getenv("PK_REFINE_PREFIX");
+  static const bool enabled = value && std::strcmp(value, "1") == 0;
+  return enabled;
+}
+
 constexpr char kConfigPath[] = "conf/projectkey.conf";
 constexpr uint64_t kFirstUpdateCheckUs = 60000000;  // a minute after Fcitx5 starts
 // Dictation's key is taken only where the speech model can run: built with llama.cpp.
@@ -86,6 +97,7 @@ constexpr bool kDictates = true;
 #else
 constexpr bool kDictates = false;
 #endif
+constexpr uint64_t kFocusCaretUs = 300000;  // how long after taking the focus an app's caret is still waited for
 constexpr uint64_t kDictationTickUs = 33000;  // the bars move about 30 times a second
 
 enum class ProofMode { Always, WhenDoubtful, Off };
@@ -103,6 +115,8 @@ FCITX_CONFIG_ENUM_NAME_WITH_I18N(KeyboardLayout, PROJECTKEY_LAYOUT_NAMES);
 // Setting::kSimplifiedKeyboardLayout, one more than its value: Same for -1.
 enum class SimplifiedKeyboardLayout { Same, PROJECTKEY_LAYOUTS };
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(SimplifiedKeyboardLayout, N_("與繁體相同"), PROJECTKEY_LAYOUT_NAMES);
+enum class PunctuationWidth { Full, Half, Custom };  // Setting::kHalfWidthPunctuation
+FCITX_CONFIG_ENUM_NAME_WITH_I18N(PunctuationWidth, N_("全形"), N_("半形"), N_("自訂"));
 enum class SpaceAction { Choose, Space, Commit, Nothing };  // Setting::kSpaceAction
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(SpaceAction, N_("選字"), N_("輸入空白"), N_("送出整句"), N_("無動作"));
 enum class ReturnAction { AsShown, Commit };  // Setting::kReturnAction
@@ -128,9 +142,14 @@ FCITX_CONFIG_ENUM_NAME_WITH_I18N(Appearance, N_("深色"), N_("模糊"), N_("淺
 // Setting::kJapanese's numbers: what 日 is typed in.
 enum class Japanese { Off, Romaji, Zhuyin, Kana };
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(Japanese, N_("關閉"), N_("羅馬字"), N_("注音"), N_("かな"));
-// Setting::kSpeechModel's numbers: what dictation listens with (SettingsRows::kSpeechModels).
+// Setting::kSpeechChinese, kSpeechEnglish and kSpeechJapanese's numbers: what dictation listens with (SettingsRows::kSpeechModels).
 enum class SpeechModelChoice { BlackBear, Qwen3ASR };
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(SpeechModelChoice, N_("台灣黑熊"), N_("Qwen3-ASR"));
+// Setting::kOcrAction (OcrAction) and Setting::kOcrEngine (OcrEngineMode).
+enum class OcrActionChoice { Copy, CopyAndInsert, Insert };
+FCITX_CONFIG_ENUM_NAME_WITH_I18N(OcrActionChoice, N_("複製到剪貼簿"), N_("複製並輸入至游標處"), N_("僅輸入至游標處"));
+enum class OcrEngineChoice { Native, Model };
+FCITX_CONFIG_ENUM_NAME_WITH_I18N(OcrEngineChoice, N_("系統內建"), N_("本機離線模型"));
 // Setting::kThemeColor, in Metrics::Colors::ThemeColor's order.
 enum class ThemeColor { Teal, Blue, Purple, Pink, Orange, Green, Graphite, System, Custom };
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(ThemeColor, N_("青綠"), N_("藍"), N_("紫"), N_("粉"), N_("橘"), N_("綠"), N_("石墨"), N_("跟隨系統"), N_("自訂"));
@@ -198,11 +217,12 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> fuzzySounds{this, "FuzzySounds", "近似音", DefaultFlag(Setting::kFuzzySounds)};
     fcitx::Option<bool> mixedInput{this, "MixedInput", "中英混打", DefaultFlag(Setting::kMixedInput)};
     fcitx::Option<bool> cjkSpacing{this, "CjkSpacing", "中英間加空格", DefaultFlag(Setting::kCjkSpacing)};
+    fcitx::Option<bool> zhuyinReconversion{this, "ZhuyinReconversion", "送出後重選注音詞（Shift+Backspace）",
+                                           DefaultFlag(Setting::kZhuyinReconversion)};
     fcitx::Option<bool> emojiList{this, "EmojiList", "表情符號表", DefaultFlag(Setting::kEmojiList)};
     // ~, the engine's own (Setting::kEmojiList), or any other the settings record (Settings/Rows.h's RecordedKey).
     fcitx::Option<fcitx::Key, fcitx::KeyConstrain> emojiKey{
         this, "EmojiKey", "表情符號表鍵", fcitx::Key(FcitxKey_asciitilde), fcitx::KeyConstrain(fcitx::KeyConstrainFlag::AllowModifierLess)};
-    fcitx::Option<bool> associatedPhrases{this, "AssociatedPhrases", "聯想詞", DefaultFlag(Setting::kAssociatedPhrases)};
     fcitx::OptionWithAnnotation<SelectionKeys, SelectionKeysI18NAnnotation> selectionKeys{
         this, "SelectionKeys", "選字鍵", static_cast<SelectionKeys>(Settings::DefaultValue(Setting::kSelectionKeys))};
     fcitx::Option<std::string> customSelectionKeys{this, kCustomSelectionKeys, "自訂選字鍵", ""};
@@ -228,15 +248,25 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> fullWidthToggle{this, "FullWidthToggle", "Shift+Space 切換全形", DefaultFlag(Setting::kFullWidthToggle)};
     fcitx::OptionWithAnnotation<PunctuationKey, PunctuationKeyI18NAnnotation> controlPunctuation{
         this, "ControlPunctuation", "標點組合鍵", static_cast<PunctuationKey>(Settings::DefaultValue(Setting::kControlPunctuation))};
-    fcitx::Option<bool> halfWidthPunctuation{this, "HalfWidthPunctuation", "半形標點", DefaultFlag(Setting::kHalfWidthPunctuation)};
+    fcitx::OptionWithAnnotation<PunctuationWidth, PunctuationWidthI18NAnnotation> halfWidthPunctuation{
+        this, "HalfWidthPunctuation", "標點寬度", static_cast<PunctuationWidth>(Settings::DefaultValue(Setting::kHalfWidthPunctuation))};
+    // A bit per mark (ProjectKey::kWidthMarks), which only Project Key's settings windows can show.
+    fcitx::HiddenOption<int> halfWidthMarks{this, "HalfWidthMarks", "", Settings::DefaultValue(Setting::kHalfWidthMarks)};
+    fcitx::Option<bool> backslashKey{this, "BackslashKey", "\\ 鍵輸入反斜線", DefaultFlag(Setting::kBackslashKey)};
+    fcitx::Option<bool> symbolKeyboard{this, "SymbolKeyboard", "鍵盤式符號表", DefaultFlag(Setting::kSymbolKeyboard)};
     fcitx::Option<bool> modePerApp{this, "ModePerApp", "記住各 App 的輸入狀態", DefaultFlag(Setting::kModePerApp)};
     fcitx::Option<bool> showModeOnFocus{this, "ShowModeOnFocus", "聚焦時顯示輸入模式", DefaultFlag(Setting::kShowModeOnFocus)};
     fcitx::Option<bool> showWidthFill{this, "ShowWidthFill", "顯示全半形底色", DefaultFlag(Setting::kShowWidthFill)};
     fcitx::Option<bool> showModeBadge{this, "ShowModeBadge", "顯示切換提示", DefaultFlag(Setting::kShowModeBadge)};
     fcitx::OptionWithAnnotation<Japanese, JapaneseI18NAnnotation> japanese{
         this, "Japanese", "日文輸入（Beta）", static_cast<Japanese>(Settings::DefaultValue(Setting::kJapanese))};
+    fcitx::Option<bool> japanesePrivate{this, "JapanesePrivate", "日文隱私模式", DefaultFlag(Setting::kJapanesePrivate)};
+    fcitx::Option<bool> japaneseTraditional{this, "JapaneseTraditional", "日文傳統變換", DefaultFlag(Setting::kJapaneseTraditional)};
     fcitx::Option<bool> typingCandidates{this, "TypingCandidates", "輸入時顯示候選字", DefaultFlag(Setting::kTypingCandidates)};
     fcitx::Option<bool> inputWindow{this, "InputWindow", "獨立輸入視窗", DefaultFlag(Setting::kInputWindow)};
+    fcitx::Option<int, fcitx::IntConstrain> inputWindowScale{
+        this, "InputWindowScale", "獨立輸入視窗縮放比例", Settings::DefaultValue(Setting::kInputWindowScale),
+        fcitx::IntConstrain(Metrics::kMinInputWindowScale, Metrics::kMaxInputWindowScale)};
     fcitx::Option<bool> englishToZhuyin{this, "EnglishToZhuyin", "Tab 英文轉中文或日文", DefaultFlag(Setting::kEnglishToZhuyin)};
     fcitx::Option<bool> zhuyinToEnglish{this, "ZhuyinToEnglish", "Tab 中文或日文轉英文", DefaultFlag(Setting::kZhuyinToEnglish)};
     fcitx::Option<bool> traditionalChinese{this, "TraditionalChinese", "繁體中文", DefaultFlag(Setting::kTraditionalChinese)};
@@ -249,9 +279,24 @@ FCITX_CONFIGURATION(
     fcitx::Option<fcitx::Key, fcitx::KeyConstrain> simplifiedKey{
         this, "SimplifiedKey", "繁簡切換鍵", fcitx::Key("Control+Shift+F"), fcitx::KeyConstrain(fcitx::KeyConstrainFlag::AllowModifierLess)};
     fcitx::Option<bool> dictation{this, "Dictation", "語音輸入", DefaultFlag(Setting::kDictation)};
-    fcitx::OptionWithAnnotation<SpeechModelChoice, SpeechModelChoiceI18NAnnotation> speechModel{
-        this, "SpeechModel", "語音模型", static_cast<SpeechModelChoice>(Settings::DefaultValue(Setting::kSpeechModel))};
+    fcitx::Option<bool> automaticSpeech{this, "AutomaticSpeech", "依輸入模式自動選擇", DefaultFlag(Setting::kAutomaticSpeech)};
+    fcitx::OptionWithAnnotation<SpeechModelChoice, SpeechModelChoiceI18NAnnotation> speechChinese{
+        this, "SpeechChinese", "中文", static_cast<SpeechModelChoice>(Settings::DefaultValue(Setting::kSpeechChinese))};
+    fcitx::OptionWithAnnotation<SpeechModelChoice, SpeechModelChoiceI18NAnnotation> speechEnglish{
+        this, "SpeechEnglish", "英文", static_cast<SpeechModelChoice>(Settings::DefaultValue(Setting::kSpeechEnglish))};
+    fcitx::OptionWithAnnotation<SpeechModelChoice, SpeechModelChoiceI18NAnnotation> speechJapanese{
+        this, "SpeechJapanese", "日文", static_cast<SpeechModelChoice>(Settings::DefaultValue(Setting::kSpeechJapanese))};
     fcitx::Option<bool> checkForUpdates{this, "CheckForUpdates", "自動檢查更新", DefaultFlag(Setting::kCheckForUpdates)};
+    fcitx::Option<bool> ocr{this, "Ocr", "啟用螢幕取字（OCR）", DefaultFlag(Setting::kOcr)};
+    fcitx::Option<fcitx::Key, fcitx::KeyConstrain> ocrKey{
+        this, "OcrKey", "螢幕取字快捷鍵", fcitx::Key("Control+Shift+O"),
+        fcitx::KeyConstrain(fcitx::KeyConstrainFlag::AllowModifierLess)};
+    fcitx::OptionWithAnnotation<OcrActionChoice, OcrActionChoiceI18NAnnotation> ocrAction{
+        this, "OcrAction", "辨識後動作", static_cast<OcrActionChoice>(Settings::DefaultValue(Setting::kOcrAction))};
+    fcitx::Option<bool> ocrKeepLineBreaks{this, "OcrKeepLineBreaks", "保留換行", DefaultFlag(Setting::kOcrKeepLineBreaks)};
+    fcitx::Option<bool> ocrQrCode{this, "OcrQrCode", "同時辨識 QR Code", DefaultFlag(Setting::kOcrQrCode)};
+    fcitx::OptionWithAnnotation<OcrEngineChoice, OcrEngineChoiceI18NAnnotation> ocrEngine{
+        this, "OcrEngine", "辨識引擎", static_cast<OcrEngineChoice>(Settings::DefaultValue(Setting::kOcrEngine))};
     // Held to dictate: a modifier alone, a key that types nothing, or a combination (Settings/Rows.h's RecordedKey).
     fcitx::Option<fcitx::Key, fcitx::KeyConstrain> dictationKey{
         this, "DictationKey", "語音輸入鍵", fcitx::Key(FcitxKey_Alt_R),
@@ -290,9 +335,9 @@ class ConfigSettings : public Settings {
       case Setting::kFuzzySounds: return *config_.fuzzySounds;
       case Setting::kMixedInput: return *config_.mixedInput;
       case Setting::kCjkSpacing: return *config_.cjkSpacing;
+      case Setting::kZhuyinReconversion: return *config_.zhuyinReconversion;
       // The engine opens the list on ~ itself; another key is KeyEvent::emojiList.
       case Setting::kEmojiList: return *config_.emojiList && *config_.emojiKey == fcitx::Key(FcitxKey_asciitilde);
-      case Setting::kAssociatedPhrases: return *config_.associatedPhrases;
       case Setting::kSelectionKeys: return static_cast<int>(*config_.selectionKeys);
       case Setting::kKeypadPicks: return *config_.keypadPicks;
       case Setting::kSpaceAction: return static_cast<int>(*config_.spaceAction);
@@ -304,14 +349,26 @@ class ConfigSettings : public Settings {
       case Setting::kShiftSide: return static_cast<int>(*config_.shiftSide);
       case Setting::kFullWidthToggle: return *config_.fullWidthToggle;
       case Setting::kControlPunctuation: return static_cast<int>(*config_.controlPunctuation);
-      case Setting::kHalfWidthPunctuation: return *config_.halfWidthPunctuation;
+      case Setting::kHalfWidthPunctuation: return static_cast<int>(*config_.halfWidthPunctuation);
+      case Setting::kHalfWidthMarks: return *config_.halfWidthMarks;
+      case Setting::kBackslashKey: return *config_.backslashKey;
+      case Setting::kSymbolKeyboard: return *config_.symbolKeyboard;
       case Setting::kModePerApp: return *config_.modePerApp;
+      case Setting::kGameMode: break;  // not offered here yet
+      case Setting::kOcr: return *config_.ocr;
+      case Setting::kOcrAction: return static_cast<int>(*config_.ocrAction);
+      case Setting::kOcrKeepLineBreaks: return *config_.ocrKeepLineBreaks;
+      case Setting::kOcrQrCode: return *config_.ocrQrCode;
+      case Setting::kOcrEngine: return static_cast<int>(*config_.ocrEngine);
       case Setting::kShowModeOnFocus: return *config_.showModeOnFocus;
       case Setting::kShowWidthFill: return *config_.showWidthFill;
       case Setting::kShowModeBadge: return *config_.showModeBadge;
       case Setting::kJapanese: return static_cast<int>(*config_.japanese);
+      case Setting::kJapanesePrivate: return *config_.japanesePrivate;
+      case Setting::kJapaneseTraditional: return *config_.japaneseTraditional;
       case Setting::kTypingCandidates: return *config_.typingCandidates;
       case Setting::kInputWindow: return *config_.inputWindow;
+      case Setting::kInputWindowScale: return *config_.inputWindowScale;
       case Setting::kCapsLockToggle: return *config_.capsLockToggle;
       case Setting::kEnglishToZhuyin: return *config_.englishToZhuyin;
       case Setting::kZhuyinToEnglish: return *config_.zhuyinToEnglish;
@@ -323,7 +380,11 @@ class ConfigSettings : public Settings {
       case Setting::kRowWidth: return static_cast<int>(*config_.rowWidth);
       case Setting::kKeyboardLayout: return static_cast<int>(*config_.keyboardLayout);
       case Setting::kDictation: return *config_.dictation;
-      case Setting::kSpeechModel: return static_cast<int>(*config_.speechModel);
+      case Setting::kAutomaticSpeech: return *config_.automaticSpeech;
+      case Setting::kSpeechChinese: return static_cast<int>(*config_.speechChinese);
+      case Setting::kSpeechEnglish: return static_cast<int>(*config_.speechEnglish);
+      case Setting::kSpeechJapanese: return static_cast<int>(*config_.speechJapanese);
+      case Setting::kSpeechModel: break;  // before kAutomaticSpeech, which the constructor keeps it as
       case Setting::kTraditionalChinese: return *config_.traditionalChinese;
       case Setting::kSimplified: return *config_.simplified;
       case Setting::kSimplifiedToggle: return *config_.simplifiedToggle;
@@ -345,12 +406,11 @@ class ConfigSettings : public Settings {
     return std::nullopt;
   }
 
-  // The engine sets only the proof modes, from Ctrl+Shift+P, 繁/簡 from its switch, and 語音模型 at startup (KeepQwen3ASR).
+  // The engine sets only the proof modes, from Ctrl+Shift+P, and 繁/簡 from its switch.
   std::string customSelectionKeys() const override { return *config_.customSelectionKeys; }
   void set(Setting setting, int value) override {
     switch (setting) {
       case Setting::kTraditional: config_.traditional.setValue(value != 0); break;
-      case Setting::kSpeechModel: config_.speechModel.setValue(static_cast<SpeechModelChoice>(value)); break;
       case Setting::kProofPreview: config_.proofPreview.setValue(static_cast<ProofMode>(value)); break;
       case Setting::kChoosingProof: config_.choosingProof.setValue(static_cast<ProofMode>(value)); break;
       case Setting::kProofPreviewLastOn: config_.proofPreviewLastOn.setValue(value); break;
@@ -432,18 +492,30 @@ void SyncCapsLock(const Environment& env, bool leaving) {
   xcb_flush(state.conn);
 }
 
+FieldKind FieldKindOf(fcitx::CapabilityFlags flags) {
+  if (flags.test(fcitx::CapabilityFlag::Password)) return FieldKind::kPassword;
+  if (flags.test(fcitx::CapabilityFlag::Email) || flags.test(fcitx::CapabilityFlag::Alpha) ||
+      flags.test(fcitx::CapabilityFlag::Digit) || flags.test(fcitx::CapabilityFlag::Number) ||
+      flags.test(fcitx::CapabilityFlag::Dialable)) {
+    return FieldKind::kLatin;
+  }
+  return FieldKind::kNormal;
+}
+
 }  // namespace
 
 class Session;
 // The session the engine is working for, set around each call into its controller:
 // candidates packed into rows for Project Key's window are measured as the window
-// draws them, for Fcitx5's panel as the text it shows (Span).
+// draws them, for Fcitx5's panel as the text it shows (Span), and commits in one
+// dispatch are coalesced before they reach Wayland text-input-v3 (CommitBatch).
 const Session* gActive = nullptr;
 struct Active {
-  explicit Active(const Session* session) : previous(std::exchange(gActive, session)) {}
-  ~Active() { gActive = previous; }
+  explicit Active(Session* session);
+  ~Active();
   Active(const Active&) = delete;
   Active& operator=(const Active&) = delete;
+  Session* session;
   const Session* previous;
 };
 
@@ -454,6 +526,7 @@ class Session : public fcitx::InputContextProperty, public Client {
   using Dictate = std::function<bool(DictationStep, fcitx::InputContext&)>;
   Session(Environment& environment, fcitx::Instance* instance, Panel& panel, fcitx::InputContext& ic, const Dictate& dictate)
       : instance_(instance), panel_(panel), ic_(ic), dictate_(dictate), environment_(environment), controller(environment, *this) {
+    if (PrefixRefineEnabled()) controller.requireSettledRefine(/*incremental=*/true);
     controller.setDeferredRerank(true);  // keyEvent asks for the reranking once the key's preedit is out
   }
   ~Session() override { panel_.hide(ic_); }
@@ -461,17 +534,42 @@ class Session : public fcitx::InputContextProperty, public Client {
   bool ownPanel() const { return panel_.shows(ic_); }
   // The app moved the caret, as it does after each preedit change.
   void caretMoved() {
-    if (ownPanel()) panel_.follow(ic_, panelAnchor());
+    if (!ownPanel()) return;
+    panel_.follow(ic_, panelAnchor());
+    if (!waitingBadge_.empty() && knowsCaret()) {
+      std::string label = std::exchange(waitingBadge_, {});
+      if (fcitx::now(CLOCK_MONOTONIC) < waitingUntil_) panel_.showBadge(ic_, label, ic_.cursorRect());
+    }
+  }
+  // The field took the focus: its badge waits for the caret where the app may tell an old one.
+  void focused() {
+    focusing_ = true;
+    controller.showMode();
+    focusing_ = false;
+  }
+  void focusLeft() {
+    leftCaret_ = ic_.cursorRect();
+    waitingBadge_.clear();
+  }
+  void beginBatch() { commits_.begin(); }
+  void endBatch() {
+    commits_.end([this] { clearPreedit(); }, [this](const std::string& text) { ic_.commitString(text); });
+  }
+  void flushCommit() {
+    commits_.flush([this] { clearPreedit(); }, [this](const std::string& text) { ic_.commitString(text); });
   }
   void insertText(const std::string& text) override {
+    if (commits_.enqueue(text)) return;
     clearPreedit();
     if (!text.empty()) ic_.commitString(text);
   }
 
   void setComposition(const Composition& composition) override {
+    flushCommit();
     // Zhuyin typed in 英 becomes the composition in place of what the app shows.
     if (composition.replaceBefore && ic_.capabilityFlags().test(fcitx::CapabilityFlag::SurroundingText)) {
-      ic_.deleteSurroundingText(-static_cast<int>(composition.replaceBefore), composition.replaceBefore);
+      int characters = charactersBeforeCaret(composition.replaceBefore);
+      ic_.deleteSurroundingText(-characters, characters);
     }
     if (composition.text.empty()) {
       clearPreedit();
@@ -529,10 +627,22 @@ class Session : public fcitx::InputContextProperty, public Client {
   // its top line, then the selection's row as the candidate list, or the
   // expanded grid's rows as lines of text.
   void showPanel(const PanelContent& content) override {
-    if (panel_.keyboardShown()) {  // the candidates go in the keyboard, as on macOS
-      panel_.hide(ic_);
-      panel_.setKeyboardContent(content);
-      return;
+    if (panel_.keyboardShown()) {
+      if (content.symbolKeyboard) {
+        panel_.setKeyboardContent(std::nullopt);
+      } else {  // the candidates go in the keyboard, as on macOS
+        panel_.hide(ic_);
+        if (shown_) {
+          shown_.reset();
+          fcitx::InputPanel& panel = ic_.inputPanel();
+          panel.setAuxUp(fcitx::Text());
+          panel.setAuxDown(fcitx::Text());
+          panel.setCandidateList(nullptr);
+          ic_.updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
+        }
+        panel_.setKeyboardContent(content);
+        return;
+      }
     }
     if (ownPanel()) {
       panel_.show(ic_, content, panelAnchor(), /*preedit=*/true);
@@ -610,6 +720,39 @@ class Session : public fcitx::InputContextProperty, public Client {
     panel.setAuxUp(aux);
     panel.setAuxDown(fcitx::Text());
 
+    if (content.symbolKeyboard) {
+      const SymbolKeyboardView& sk = *content.symbolKeyboard;
+      if (!aux.empty()) aux.append("  ");
+      for (size_t i = 0; i < sk.tabs.size(); ++i) {
+        if (i > 0) aux.append(" ");
+        bool active = static_cast<int>(i) == sk.activeTab;
+        aux.append(active ? "[" + sk.tabs[i] + "]" : sk.tabs[i],
+                   active ? fcitx::TextFormatFlag::HighLight : fcitx::TextFormatFlag::NoFlag);
+      }
+      if (sk.pinned) aux.append(std::string("  [") + Interface::Tr("釘選") + "]");
+      aux.append("  [Tab]");
+      panel.setAuxUp(aux);
+      panel.setAuxDown(fcitx::Text());
+      auto list = std::make_unique<fcitx::CommonCandidateList>();
+      list->setLayoutHint(fcitx::CandidateLayoutHint::Horizontal);
+      std::vector<std::string> labels;
+      int cursor = -1;
+      for (int slot = 0; slot < kSymbolSlotCount; ++slot) {
+        if (sk.symbols[slot].empty()) continue;
+        if (slot == sk.selectedSlot) cursor = static_cast<int>(labels.size());
+        labels.push_back(std::string(SymbolSlots()[slot].legend) + " ");
+        list->append<SymbolWord>(this, sk.symbols[slot], slot);
+      }
+      labels.push_back("");
+      list->append<SymbolPinWord>(this, sk.pinned);
+      list->setPageSize(std::max(1, static_cast<int>(labels.size())));
+      list->setLabels(labels);
+      if (cursor >= 0) list->setGlobalCursorIndex(cursor);
+      panel.setCandidateList(std::move(list));
+      ic_.updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
+      return;
+    }
+
     if (content.rows.empty()) {
       panel.setCandidateList(nullptr);
     } else if (content.rows.size() > 1 && content.selectedRow >= 0) {
@@ -662,7 +805,14 @@ class Session : public fcitx::InputContextProperty, public Client {
     SyncCapsLock(environment_, /*leaving=*/false);
     // The tray's icon shows the mode too (Fcitx5's, drawn from the subMode label).
     ic_.updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
+    waitingBadge_.clear();
     if (ownPanel()) {
+      if (focusing_ && panel_.repeatsOldCaret(ic_) && !knowsCaret()) {
+        panel_.hideBadge();  // the one of the field left
+        waitingBadge_ = label;
+        waitingUntil_ = fcitx::now(CLOCK_MONOTONIC) + kFocusCaretUs;
+        return;
+      }
       panel_.showBadge(ic_, label, ic_.cursorRect());
       return;
     }
@@ -700,6 +850,8 @@ class Session : public fcitx::InputContextProperty, public Client {
     return text.substr(start, end - start);
   }
 
+  bool hasSelection() const override { return ic_.surroundingText().anchor() != ic_.surroundingText().cursor(); }
+
   bool knowsTextBeforeCaret() const override {
     return ic_.capabilityFlags().test(fcitx::CapabilityFlag::SurroundingText) && ic_.surroundingText().isValid();
   }
@@ -711,9 +863,28 @@ class Session : public fcitx::InputContextProperty, public Client {
     ic_.inputPanel().setClientPreedit(fcitx::Text());
     ic_.inputPanel().setPreedit(fcitx::Text());
     ic_.updatePreedit();
+    // updatePreedit() does nothing for an app without inline preedit, whose text Fcitx5's popup draws.
+    ic_.updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
   }
 
  private:
+  // Fcitx5 counts characters, of which those outside the BMP take two UTF-16 units.
+  int charactersBeforeCaret(uint32_t units) {
+    const std::string before = textBeforeCaret();
+    int characters = 0;
+    for (size_t at = before.size(); units && at > 0;) {
+      const auto byte = static_cast<unsigned char>(before[--at]);
+      if ((byte & 0xC0) == 0x80) continue;
+      units -= std::min<uint32_t>(units, byte >= 0xF0 ? 2 : 1);
+      characters++;
+    }
+    return characters + static_cast<int>(units);
+  }
+
+  // The app told a caret since the focus last left. The same one again may be old or right, which
+  // cannot be told apart, so it does not count.
+  bool knowsCaret() const { return ic_.cursorRect() != fcitx::Rect() && ic_.cursorRect() != leftCaret_; }
+
   fcitx::Rect panelAnchor() {
     auto rect = ic_.cursorRect();
     if (!tracking_) return rect;
@@ -733,6 +904,10 @@ class Session : public fcitx::InputContextProperty, public Client {
   bool tracking_ = false;
   std::optional<fcitx::Rect> frozenAnchor_;
   uint32_t frozenCaret_ = 0;
+  bool focusing_ = false;
+  fcitx::Rect leftCaret_;     // as the focus last left
+  std::string waitingBadge_;  // shows once the app tells a new caret, until waitingUntil_
+  uint64_t waitingUntil_ = 0;
 
   // A row of the expanded grid as text, its columns lined up as the candidate
   // window's: each cell is a label slot (a digit on the selected row, a figure
@@ -776,12 +951,37 @@ class Session : public fcitx::InputContextProperty, public Client {
         : fcitx::CandidateWord(fcitx::Text(text)), session_(session), row_(row), index_(index) {}
     void select(fcitx::InputContext*) const override {
       Active active(session_);
-      session_->controller.clickCandidate(row_, index_);
+      session_->review.clickCandidate(row_, index_);
     }
 
    private:
     Session* session_;
     int row_, index_;
+  };
+  class SymbolWord : public fcitx::CandidateWord {
+   public:
+    SymbolWord(Session* session, const std::string& text, int slot)
+        : fcitx::CandidateWord(fcitx::Text(text)), session_(session), slot_(slot) {}
+    void select(fcitx::InputContext*) const override {
+      Active active(session_);
+      session_->controller.clickSymbolSlot(slot_);
+    }
+
+   private:
+    Session* session_;
+    int slot_;
+  };
+  class SymbolPinWord : public fcitx::CandidateWord {
+   public:
+    SymbolPinWord(Session* session, bool pinned)
+        : fcitx::CandidateWord(fcitx::Text(Interface::Tr(pinned ? "取消釘選" : "釘選"))), session_(session) {}
+    void select(fcitx::InputContext*) const override {
+      Active active(session_);
+      session_->controller.toggleSymbolPin();
+    }
+
+   private:
+    Session* session_;
   };
 
   fcitx::Instance* instance_;
@@ -791,10 +991,20 @@ class Session : public fcitx::InputContextProperty, public Client {
   const Environment& environment_;
   std::string dictationText_;  // in Fcitx5's panel
   std::optional<PanelContent> shown_;  // in Fcitx5's panel, for a hint to join
+  CommitBatch commits_;
 
  public:
   Controller controller;  // after the members it calls back into
+  InPlaceReview review{controller, *this, *environment_.settings};
 };
+
+Active::Active(Session* session) : session(session), previous(std::exchange(gActive, session)) {
+  if (session) session->beginBatch();
+}
+Active::~Active() {
+  if (session) session->endBatch();
+  gActive = previous;
+}
 
 // Setting::kCheckForUpdates: GitHub's latest release, fetched by curl on a thread of its own so Fcitx5
 // never waits on the network; a newer one is handed back on Fcitx5's thread.
@@ -841,8 +1051,9 @@ class UpdateCheck {
 // dictation key stays an ordinary key.
 class Dictation {
  public:
-  using Answer = std::function<void(const std::string&)>;
-  explicit Dictation(fcitx::EventLoop& loop) {
+  // What was said; nullopt when no model could load to transcribe it.
+  using Answer = std::function<void(const std::optional<std::string>&)>;
+  Dictation(fcitx::EventLoop& loop, const Environment& env) : env_(env) {
     dispatcher_.attach(&loop);
     thread_ = std::thread([this] { run(); });
   }
@@ -858,32 +1069,39 @@ class Dictation {
 #endif
     dispatcher_.detach();
   }
-  // Fcitx5's thread only, as the answer of reload says.
-  bool loaded() const { return sampleRate_ > 0; }
-  // Still loading the model, after dictation was turned on or a download replaced it.
-  bool loading() const { return served_ < requests_; }
-  // Loads the newest download while dictation is on, or drops the model.
+  // What a recording started now listens with. Fcitx5's thread, as are the methods below.
+  SpeechChoice choose() const { return ChooseSpeechModel(env_, downloaded_[0], downloaded_[1]); }
+  // Finds the downloads again and drops the model, which the next recording loads anew: the newest download, or
+  // none while dictation is off. The model of the mode typed in now starts loading at once.
   void reload() {
+    for (int model : {0, 1}) downloaded_[model] = !NewestDownload(SettingsRows::DownloadedSpeech(model)).empty();
+    int warm = choose().model;
     std::lock_guard<std::mutex> lock(mutex_);
     reload_ = true;
-    requests_++;
+    warm_ = warm;
     wake_.notify_all();
   }
-  // As dictation (Setting::kDictation) is turned on or off: the model takes about 1 GB, so its
-  // program runs only while dictation is on; and as Setting::kSpeechModel chooses another.
-  void turn(bool on, int model) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (on == on_ && model == modelChosen_) return;
-    on_ = on;
-    modelChosen_ = model;
-    reload_ = true;
-    requests_++;
-    wake_.notify_all();
+  // As dictation (Setting::kDictation) is turned on or off: a model takes about 1 GB, so its program runs only
+  // while dictation is on, one model at a time.
+  void turn(bool on) {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (on == on_) return;
+      on_ = on;
+    }
+    reload();
   }
-  // From the microphone of that name, or the default; false when it cannot be opened.
+  // From the microphone of that name, or the default; false when it cannot be opened, or no model is
+  // downloaded for the mode. The model loads while it records.
   bool record(const std::string& microphone) {
 #ifdef PROJECTKEY_ADVANCED_MODEL
-    return loaded() && microphone_.start(sampleRate_, microphone);
+    recording_ = choose();
+    if (recording_.model < 0 || !microphone_.start(kSpeechSampleRate, microphone)) return false;
+    preview_ = {};
+    std::lock_guard<std::mutex> lock(mutex_);
+    warm_ = recording_.model;
+    wake_.notify_all();
+    return true;
 #else
     return false;
 #endif
@@ -895,13 +1113,22 @@ class Dictation {
     return 0;
 #endif
   }
-  // Stops recording and transcribes what was recorded, biased toward words.
-  void transcribe(std::vector<std::string> words, Answer answer) {
+  // Stops recording and transcribes what was recorded.
+  void transcribe(Answer answer) {
+    drop();  // a preview under way
 #ifdef PROJECTKEY_ADVANCED_MODEL
-    std::vector<float> samples = microphone_.stop();
-    std::lock_guard<std::mutex> lock(mutex_);
-    jobs_.push_back({std::move(samples), std::move(words), std::move(answer), generation_});
-    wake_.notify_all();
+    ask(microphone_.stop(), std::move(answer));
+#endif
+  }
+  // While recording: has what was said since the last answer transcribed, and answers with all that was said so far.
+  // Nothing while an answer is awaited, or without anything new (DictationPreview).
+  void preview(std::function<void(const std::string&)> answer) {
+#ifdef PROJECTKEY_ADVANCED_MODEL
+    std::vector<float> samples = preview_.next(microphone_);
+    if (samples.empty()) return;
+    ask(std::move(samples), [this, answer = std::move(answer)](const std::optional<std::string>& text) {
+      answer(preview_.said(text.value_or("")));
+    });
 #endif
   }
   // Stops recording, or drops the answer of the transcription under way.
@@ -909,17 +1136,30 @@ class Dictation {
 #ifdef PROJECTKEY_ADVANCED_MODEL
     microphone_.stop();
 #endif
+    drop();
+  }
+
+ private:
+  void drop() {
     std::lock_guard<std::mutex> lock(mutex_);
     generation_++;
     jobs_.clear();
   }
-
- private:
+#ifdef PROJECTKEY_ADVANCED_MODEL
+  // Transcribes samples on the thread, biased toward the user's words.
+  void ask(std::vector<float> samples, Answer answer) {
+    std::vector<std::string> words = DictationWords(env_);
+    std::lock_guard<std::mutex> lock(mutex_);
+    jobs_.push_back({std::move(samples), std::move(words), recording_, std::move(answer), generation_});
+    wake_.notify_all();
+  }
+#endif
   struct Job {
     std::vector<float> samples;
     std::vector<std::string> words;
+    SpeechChoice choice;  // as recording started
     Answer answer;
-    unsigned generation;  // generation_ when it was asked; a cancel since drops its answer
+    unsigned generation;  // generation_ when it was asked; a cancel, or the end of the recording, since drops its answer
   };
   void run() {
 #ifdef PROJECTKEY_ADVANCED_MODEL
@@ -931,42 +1171,44 @@ class Dictation {
 #endif
     for (;;) {
       std::unique_lock<std::mutex> lock(mutex_);
-      wake_.wait(lock, [&] { return stopping_ || reload_ || !jobs_.empty(); });
+      wake_.wait(lock, [&] { return stopping_ || reload_ || warm_ >= 0 || !jobs_.empty(); });
       if (stopping_) return;
-      if (reload_) {
-        reload_ = false;
-        bool on = on_;
-        int model = modelChosen_;
-        unsigned served = requests_;
-        lock.unlock();
-        int rate = load(on, model);
-        dispatcher_.schedule([this, rate, served] {
-          sampleRate_ = rate;
-          served_ = served;
-        });
-        continue;
+      bool reset = std::exchange(reload_, false), on = on_;
+      std::optional<Job> job;
+      int model = -1;
+      if (!jobs_.empty()) {  // what was recorded goes before loading the model of a recording since
+        job = std::move(jobs_.front());
+        jobs_.erase(jobs_.begin());
+        model = job->choice.model;
+      } else {
+        model = std::exchange(warm_, -1);
       }
-      Job job = std::move(jobs_.front());
-      jobs_.erase(jobs_.begin());
-      unsigned currentGen = generation_;
+      bool cancelled = job && job->generation != generation_;
       lock.unlock();
-      if (job.generation != currentGen) continue;
-      std::string text;
-      bool failed = false;
+      if (cancelled) continue;
+      std::optional<std::string> text;
+      if (job && !on) text.emplace();  // dictation turned off since it recorded: nothing heard, not a load failure
 #ifdef PROJECTKEY_ADVANCED_MODEL
-      if (!job.samples.empty() && toHelper_ >= 0 &&
-          (!SpeechIPC::WriteRequest(toHelper_, job.samples, job.words) || !SpeechIPC::ReadResponse(fromHelper_, text))) {
-        FCITX_ERROR() << "Project Key: the speech helper exited";
+      if (reset) {
         stopHelper();
-        failed = true;
-        text.clear();
+        failed_ = {};
+      }
+      bool ready = on && model >= 0 && (load(model) || (job && job->choice.fallback >= 0 && load(job->choice.fallback)));
+      if (job && ready) {
+        text.emplace();
+        auto superseded = [this] {
+          std::lock_guard<std::mutex> g(mutex_);
+          return stopping_ || !jobs_.empty();
+        };
+        if (!job->samples.empty() && !SpeechIPC::Ask(toHelper_, fromHelper_, job->samples, job->words, *text, owed_, superseded)) {
+          FCITX_ERROR() << "Project Key: the speech helper exited";
+          stopHelper();  // killed for its memory, most likely: this recording is lost, and the next starts another
+          text->clear();
+        }
       }
 #endif
-      dispatcher_.schedule([this, answer = std::move(job.answer), text = std::move(text), generation = job.generation, failed] {
-        if (failed) {  // killed for its memory, most likely: this recording is lost, and the next finds a new helper
-          sampleRate_ = 0;
-          reload();
-        }
+      if (!job) continue;
+      dispatcher_.schedule([this, answer = std::move(job->answer), text = std::move(text), generation = job->generation] {
         bool valid = false;
         {
           std::lock_guard<std::mutex> g(mutex_);
@@ -982,6 +1224,8 @@ class Dictation {
     if (toHelper_ >= 0) close(toHelper_);
     if (fromHelper_ >= 0) close(fromHelper_);
     toHelper_ = fromHelper_ = -1;
+    helperModel_ = -1;
+    owed_ = false;
     if (helper_ <= 0) return;
     pid_t pid = helper_;
     helper_ = -1;
@@ -991,27 +1235,28 @@ class Dictation {
       for (int i = 0; i < 20; i++) {
         pid_t waited = waitpid(pid, &status, WNOHANG);
         if (waited == pid || waited < 0) return;
-        usleep(10000);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
       }
     }
     kill(pid, SIGKILL);
     waitpid(pid, &status, 0);
   }
-#endif
-  // The model's sample rate, 0 for none.
-  int load(bool on, int chosen) {
-#ifdef PROJECTKEY_ADVANCED_MODEL
+  // Whether the helper runs the newest download of model, started in place of another's; a model that
+  // failed to load is tried again only after reload.
+  bool load(int model) {
+    if (helperModel_ == model) return true;
+    if (failed_[model]) return false;
     stopHelper();
-    if (!on) return 0;
-    std::filesystem::path folder = SettingsRows::DownloadedSpeech(chosen);
+    failed_[model] = true;
+    std::filesystem::path folder = SettingsRows::DownloadedSpeech(model);
     std::filesystem::path dir = NewestDownload(folder);
-    if (dir.empty()) return 0;
+    if (dir.empty()) return false;
     int toChild[2], fromChild[2];
-    if (pipe2(toChild, O_CLOEXEC) != 0) return 0;
+    if (pipe2(toChild, O_CLOEXEC) != 0) return false;
     if (pipe2(fromChild, O_CLOEXEC) != 0) {
       close(toChild[0]);
       close(toChild[1]);
-      return 0;
+      return false;
     }
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
@@ -1031,41 +1276,45 @@ class Dictation {
       close(toChild[1]);
       close(fromChild[0]);
       FCITX_ERROR() << "Project Key: cannot start " << program << ": " << std::strerror(spawned);
-      return 0;
+      return false;
     }
     helper_ = pid;
     toHelper_ = toChild[1];
     fromHelper_ = fromChild[0];
     int32_t rate = 0;  // what the helper says first, once the model is loaded
-    if (!SpeechIPC::ReadI32(fromHelper_, rate) || rate <= 0) {
+    if (!SpeechIPC::ReadI32(fromHelper_, rate) || rate != kSpeechSampleRate) {
       FCITX_ERROR() << "Project Key: cannot load the speech model in " << dir;
       stopHelper();
-      return 0;
+      return false;
     }
     std::error_code error;
     for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
       if (entry.path().filename() < dir.filename() && entry.path().extension() != ".partial") std::filesystem::remove_all(entry.path(), error);
     }
-    return rate;
-#else
-    return 0;
-#endif
+    failed_[model] = false;
+    helperModel_ = model;
+    return true;
   }
+#endif
 
+  const Environment& env_;
   fcitx::EventDispatcher dispatcher_;
-  int sampleRate_ = 0;  // Fcitx5's thread, as are the two below
-  unsigned served_ = 0;  // the requests_ the model loaded last answers
+  bool downloaded_[2] = {};  // Fcitx5's thread
+  std::mutex mutex_;  // over generation_ and the ones below it
   unsigned generation_ = 0;
-  std::mutex mutex_;
   std::condition_variable wake_;
   bool stopping_ = false, reload_ = false, on_ = false;
-  int modelChosen_ = 0;  // Setting::kSpeechModel's
-  unsigned requests_ = 0;  // to load the model; written on Fcitx5's thread under mutex_
+  int warm_ = -1;  // the model to load ahead of what it will transcribe
   std::vector<Job> jobs_;
 #ifdef PROJECTKEY_ADVANCED_MODEL
-  Microphone microphone_;  // Fcitx5's thread
-  pid_t helper_ = -1;      // the thread's, as are its pipes
+  Microphone microphone_;  // Fcitx5's thread, as are the two below
+  SpeechChoice recording_;
+  DictationPreview preview_;
+  pid_t helper_ = -1;      // the thread's, as are the five below
   int toHelper_ = -1, fromHelper_ = -1;
+  int helperModel_ = -1;  // what helper_ runs
+  bool owed_ = false;     // it has yet to answer an ask that gave way to the next (SpeechIPC::Ask)
+  std::array<bool, 2> failed_{};
 #endif
   std::thread thread_;  // last: it runs on the members above
 };
@@ -1078,7 +1327,8 @@ class SettingsObject : public fcitx::dbus::ObjectVTable<SettingsObject> {
   SettingsObject(Environment& environment, Config& config, std::function<void()> reloadAdvanced, std::function<void()> refreshLanguage)
       : environment_(environment), config_(config), reloadAdvanced_(std::move(reloadAdvanced)), refreshLanguage_(std::move(refreshLanguage)) {}
   void refreshLanguage() { refreshLanguage_(); }
-  void clearChoices() { ClearChoices(environment_); }
+  void clearChoices() { ClearChoices(environment_, /*clearStats=*/false); }
+  void clearAll(const std::string& token) { ClearChoices(environment_, SettingsRows::ConsumeClearAllToken(token)); }
   void resetSettings() {
     fcitx::RawConfig defaults;
     Config().save(defaults);
@@ -1097,6 +1347,7 @@ class SettingsObject : public fcitx::dbus::ObjectVTable<SettingsObject> {
   std::function<void()> reloadAdvanced_, refreshLanguage_;
   FCITX_OBJECT_VTABLE_METHOD(refreshLanguage, "RefreshLanguage", "", "");
   FCITX_OBJECT_VTABLE_METHOD(clearChoices, "ClearChoices", "", "");
+  FCITX_OBJECT_VTABLE_METHOD(clearAll, "ClearAll", "s", "");
   FCITX_OBJECT_VTABLE_METHOD(resetSettings, "ResetSettings", "", "");
   FCITX_OBJECT_VTABLE_METHOD(reloadModels, "ReloadModels", "", "");
 };
@@ -1111,170 +1362,26 @@ class Engine : public fcitx::InputMethodEngineV2 {
       : instance_(instance), settings_(config_), panel_(instance, settings_), factory_([this](fcitx::InputContext& ic) {
           return new Session(environment_, instance_, panel_, ic, dictate_);
         }) {
-    fcitx::readAsIni(config_, kConfigPath);
-    KeepQwen3ASR(settings_, [](int model) { return !NewestDownload(SettingsRows::DownloadedSpeech(model)).empty(); });
+    loadConfig();
+    // Configure wide background batches before loading SentenceModel, whose computeRoot() initializes Pool::Shared().
+    if (PrefixRefineEnabled()) SentenceModel::SetWorkerStart(nullptr, true);
     // The installed models, or newer ones the settings windows downloaded.
     if (!UseNewestModels(environment_)) FCITX_ERROR() << "Project Key: cannot load " << PROJECTKEY_DATA_DIR << "/data.txt";
-    EnableStorage();
-    LearningFile::notifyFailure = [](const std::string&, const char* reason) {
-      static std::map<std::string, std::chrono::steady_clock::time_point> next;
-      auto now = std::chrono::steady_clock::now();
-      if (now < next[reason]) return;
-      next[reason] = now + std::chrono::minutes(5);
-      FCITX_ERROR() << "Project Key: " << reason;
-      fcitx::startProcess({"notify-send", "Project Key", Interface::Tr(reason)});
-    };
-    LearningFile::Migrate(SettingsRows::UserData());
-    environment_.userModel = NewUserModel();
-    // What the user typed, learned on this computer only.
-    if (std::filesystem::path data = SettingsRows::UserData(); !data.empty()) {
-      environment_.userChoicesPath = (data / "choices.txt").string();
-      environment_.personalPath = (data / "personal.txt").string();
-      environment_.userPhrasesPath = (data / "phrases.txt").string();  // edited from the settings windows
-    }
-    environment_.userChoices = std::make_shared<UserChoices>();
-    if (!environment_.userChoicesPath.empty()) environment_.userChoices->load(environment_.userChoicesPath);
-    environment_.personal = std::make_shared<PersonalModel>();
-    if (!environment_.personalPath.empty()) environment_.personal->load(environment_.personalPath);
-    environment_.settings = &settings_;
-    environment_.hintWindow = true;  // beside the candidate window, as on macOS and Windows (Session::showHint)
-    environment_.columnsSpannedBy = [this](const std::string& candidate) {
-      return gActive && gActive->ownPanel() ? panel_.span(candidate) : Span(candidate);
-    };
-    environment_.appTypesUnhandledKeys = true;  // a key the engine does not filter reaches the app
-    // The sentence reranks run in the background (Controller::refine), each result shown on the main loop, for the
-    // session that asked last: deliver() hands it to its controller only while that is the newest rerank of all.
-    refineDispatcher_.attach(&instance_->eventLoop());
-    environment_.refines->setPost([this] {
-      refineDispatcher_.schedule([this] {
-        fcitx::InputContext* ic = refining_.get();
-        if (!ic) return;  // its controller went with it, and dropped the rerank
-        Session* session = ic->propertyFor(&factory_);
-        // Only into a focused field. Leaving one resets its controller, which drops the rerank; one out of focus
-        // without that drops it here, so that it is neither left waiting to show nor sent unseen by an Enter later.
-        if (!ic->hasFocus()) return session->controller.dropRefine();
-        Active active(session);
-        environment_.refines->deliver();
-      });
-    });
+    loadUserData();
+    SettingsRows::DiscardClearAllToken();
+    setUpEnvironment();
     instance_->inputContextManager().registerProperty("projectkey", &factory_);
-    panel_.keyboardClicked = [this](const DesktopKeyboard::Click& click) {
-      auto* ic = instance_->mostRecentInputContext();
-      if (!keyboardVisible_ || !ic || !ic->hasFocus() || instance_->inputMethodEngine(ic) != this) return;
-      if (click.kind == DesktopKeyboard::Hit::kClose) {
-        runMenuCommand(MenuCommand::kOnScreenKeyboard, ic);
-        return;
-      }
-      Session* session = ic->propertyFor(&factory_);
-      Active active(session);
-      auto& controller = session->controller;
-      if (click.kind == DesktopKeyboard::Hit::kExpand) {
-        controller.toggleGrid();
-        return;
-      }
-      if (click.kind == DesktopKeyboard::Hit::kCandidate) {
-        controller.clickCandidate(click.row, click.index);
-        return;
-      }
-      const OskTapResult& tap = *click.tap;
-      auto flags = ic->capabilityFlags();
-      controller.setPersonalEnabled(!flags.test(fcitx::CapabilityFlag::Password) &&
-                                    !flags.test(fcitx::CapabilityFlag::Sensitive));
-      if (tap.hasKeyEvent && controller.handleKey(tap.keyEvent)) {
-        if (controller.refinePending()) controller.refine();
-      } else if (tap.hasKeyEvent && tap.keyEvent.key == Key::kBackspace) {
-        fcitx::Key back(FcitxKey_BackSpace);
-        ic->forwardKey(back);
-        ic->forwardKey(back, true);
-      } else if (!tap.directText.empty()) {
-        if (controller.isComposing()) controller.deactivate();
-        ic->commitString(tap.directText);
-      }
-    };
-    panel_.clicked = [this](fcitx::InputContext& ic, const Metrics::PanelHit& hit) {
-      Session* session = ic.propertyFor(&factory_);
-      Active active(session);
-      if (hit.kind == Metrics::PanelHit::kChevron) {
-        session->controller.toggleGrid();
-      } else {
-        session->controller.clickCandidate(hit.row, hit.index);
-      }
-    };
-    panel_.scrolled = [this](fcitx::InputContext& ic, int rows) {
-      Session* session = ic.propertyFor(&factory_);
-      Active active(session);
-      session->controller.scrollCandidates(rows);
-    };
-    // Not at once: Fcitx5 starts with the session, often before the network is up.
-    updateTimer_ = instance_->eventLoop().addTimeEvent(
-        CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + kFirstUpdateCheckUs, 0, [this](fcitx::EventSourceTime* timer, uint64_t) {
-          checkForUpdate();
-          timer->setNextInterval(std::chrono::duration_cast<std::chrono::microseconds>(kUpdateCheckInterval).count());
-          timer->setOneShot();
-          return true;
-        });
+    connectPanel();
+    startUpdateChecks();
     checkAction_.setShortText("檢查 Project Key 安裝");
     checkAction_.connect<fcitx::SimpleAction::Activated>([this](fcitx::InputContext* ic) { checkInstall(ic); });
     instance_->userInterfaceManager().registerAction("projectkey-check", &checkAction_);
     if (fcitx::AddonInstance* dbus = this->dbus()) {
       dbus->call<fcitx::IDBusModule::bus>()->addObjectVTable("/projectkey", "org.projectkey.Engine", settingsObject_);
     }
-    // Fcitx5 takes Left Shift (AltTriggerKeys) to switch input methods before
-    // an engine sees it, and back only when Shift made the last switch, so from
-    // Project Key it went to English one way. While Project Key is on, Shift is
-    // always its own, for language switching or dictation or nothing.
-    shiftWatcher_ = instance_->watchEvent(
-        fcitx::EventType::InputContextKeyEvent, fcitx::EventWatcherPhase::PreInputMethod, [this](fcitx::Event& e) {
-          auto& event = static_cast<fcitx::KeyEvent&>(e);
-          fcitx::KeySym sym = event.rawKey().sym();
-          if ((sym != FcitxKey_Shift_L && sym != FcitxKey_Shift_R) || instance_->inputMethodEngine(event.inputContext()) != this) {
-            return;
-          }
-
-          Session* session = event.inputContext()->propertyFor(&factory_);
-          Active active(session);
-          if (handleDictationKey(session->controller, event))
-            return;
-          const auto mods = event.rawKey().states();
-          if (mods.test(fcitx::KeyState::Ctrl) || mods.test(fcitx::KeyState::Alt) || mods.test(fcitx::KeyState::Super))
-            session->controller.handleOtherModifier();
-          else
-            session->controller.handleShift(!event.isRelease(), sym == FcitxKey_Shift_R ? ShiftKey::kRight : ShiftKey::kLeft);
-          event.filter();  // the app still gets the key
-        });
-    caretWatcher_ = instance_->watchEvent(
-        fcitx::EventType::InputContextCursorRectChanged, fcitx::EventWatcherPhase::Default, [this](fcitx::Event& e) {
-          fcitx::InputContext* ic = static_cast<fcitx::InputContextEvent&>(e).inputContext();
-          if (instance_->inputMethodEngine(ic) == this) ic->propertyFor(&factory_)->caretMoved();
-        });
-    // Fcitx5 announces the input method switched to in its own panel, which its theme draws away from
-    // the caret on GNOME. Switching to or from Project Key where its window reaches, the announcement
-    // is taken out before that panel is drawn (Fcitx5 sets it after this phase, in the same dispatch,
-    // and draws later): the 中／英 badge shows Project Key (activate), and shows the text of any other.
-    switchWatcher_ = instance_->watchEvent(
-        fcitx::EventType::InputContextSwitchInputMethod, fcitx::EventWatcherPhase::PostInputMethod, [this](fcitx::Event& e) {
-          auto& event = static_cast<fcitx::InputContextSwitchInputMethodEvent&>(e);
-          fcitx::InputContext* ic = event.inputContext();
-          bool to = instance_->inputMethodEngine(ic) == this;
-          if ((!to && event.oldInputMethod() != SettingsRows::kInputMethod) || !panel_.shows(*ic)) return;
-          announcing_ = ic->watch();
-          leaving_ = !to;
-          announced_ = instance_->eventLoop().addDeferEvent([this](fcitx::EventSource*) {
-            announcing_.unwatch();
-            announced_.reset();
-            return true;
-          });
-        });
-    dictation_.turn(settings_.flag(Setting::kDictation), settings_.get(Setting::kSpeechModel));
-    announcementWatcher_ = instance_->watchEvent(
-        fcitx::EventType::InputContextUpdateUI, fcitx::EventWatcherPhase::PreInputMethod, [this](fcitx::Event& e) {
-          auto& event = static_cast<fcitx::InputContextUpdateUIEvent&>(e);
-          fcitx::InputContext* ic = event.inputContext();
-          if (ic != announcing_.get() || event.component() != fcitx::UserInterfaceComponent::InputPanel) return;
-          announcing_.unwatch();
-          std::string text = TakeAnnouncement(ic->inputPanel());
-          if (leaving_ && !text.empty()) ic->propertyFor(&factory_)->showIndicator(text);
-        });
+    watchKeys();
+    dictation_.turn(settings_.flag(Setting::kDictation));
+    watchSwitches();
   }
 
   void keyEvent(const fcitx::InputMethodEntry&, fcitx::KeyEvent& event) override {
@@ -1284,12 +1391,23 @@ class Engine : public fcitx::InputMethodEngineV2 {
     auto capabilities = event.inputContext()->capabilityFlags();
     controller.setPersonalEnabled(!capabilities.test(fcitx::CapabilityFlag::Password) &&
                                   !capabilities.test(fcitx::CapabilityFlag::Sensitive));
+    controller.setFieldKind(FieldKindOf(capabilities));
     fcitx::Key key = event.rawKey();
     fcitx::KeySym sym = key.sym();
     if (!event.isRelease() && SwitchesScript(settings_) && settings_.flag(Setting::kSimplifiedToggle) &&
         event.key().check(config_.simplifiedKey->normalize())) {
       controller.toggleSimplified();
       syncMenu(event.inputContext());
+      event.filterAndAccept();
+      return;
+    }
+    if (!event.isRelease() && settings_.flag(Setting::kOcr) &&
+        !event.inputContext()->capabilityFlags().test(fcitx::CapabilityFlag::Password) &&
+        !event.inputContext()->capabilityFlags().test(fcitx::CapabilityFlag::Sensitive) &&
+        event.key().check(config_.ocrKey->normalize())) {
+      if (!event.key().states().test(fcitx::KeyState::Repeat)) {
+        launchOcr(event.inputContext());
+      }
       event.filterAndAccept();
       return;
     }
@@ -1327,7 +1445,8 @@ class Engine : public fcitx::InputMethodEngineV2 {
 
     KeyEvent k;
     fcitx::KeyStates states = key.states();
-    if (!states.test(fcitx::KeyState::Repeat) && key.code() >= 9 && key.code() < 136) k.physicalKey = key.code() - 8;
+    k.repeat = states.test(fcitx::KeyState::Repeat);
+    if (key.code() >= 9 && key.code() < 136) k.physicalKey = key.code() - 8;
     k.shift = states.test(fcitx::KeyState::Shift);
     k.control = states.test(fcitx::KeyState::Ctrl);
     k.alt = states.test(fcitx::KeyState::Alt);
@@ -1370,11 +1489,20 @@ class Engine : public fcitx::InputMethodEngineV2 {
       default:
         k.characters = fcitx::Key::keySymToUTF8(sym);  // the layout has applied Shift and Caps Lock
         k.dead = sym >= FcitxKey_dead_grave && sym <= FcitxKey_dead_longsolidusoverlay;
+        if (k.dead && k.characters.empty()) {
+          switch (sym) {
+            case FcitxKey_dead_grave: k.characters = "`"; break;
+            case FcitxKey_dead_circumflex: k.characters = "^"; break;
+            case FcitxKey_dead_tilde: k.characters = "~"; break;
+            case FcitxKey_dead_acute: k.characters = "\xc2\xb4"; break;
+            default: break;
+          }
+        }
         // evdev's KEY_1 to KEY_9 (2 to 10), 8 below X's codes.
         if (key.code() >= 10 && key.code() <= 18) k.digitKey = static_cast<char>('1' + key.code() - 10);
         break;
     }
-    if (controller.handleKey(k)) event.filterAndAccept();
+    if (session->review.handleKey(k)) event.filterAndAccept();
     // The key's preedit has gone to the app: now the sentence model reads the composition (Controller::refine).
     if (controller.refinePending()) {
       refined_ = instance_->eventLoop().addDeferEvent([this, ic = event.inputContext()->watch()](fcitx::EventSource*) {
@@ -1382,7 +1510,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
           Session* refining = context->propertyFor(&factory_);
           Active active(refining);
           refining_ = context->watch();
-          refining->controller.refine();
+          refining->controller.refineAfterKey();
         }
         refined_.reset();
         return true;
@@ -1397,23 +1525,37 @@ class Engine : public fcitx::InputMethodEngineV2 {
   // methods) commits it.
   void reset(const fcitx::InputMethodEntry&, fcitx::InputContextEvent& event) override {
     if (event.type() != fcitx::EventType::InputContextReset) panel_.hideKeyboard();
-    dictationShortcut_.reset();
     Session* session = event.inputContext()->propertyFor(&factory_);
+    Active active(session);
     if (event.type() == fcitx::EventType::InputContextFocusOut || event.type() == fcitx::EventType::InputContextReset) {
-      session->controller.reset();
+      // The app ended only the preview: the recording goes on, until the key held for it is released.
+      bool recording = session->controller.dictationPreviewEnded() && event.type() == fcitx::EventType::InputContextReset;
+      if (!recording) {
+        dictationShortcut_.reset();
+        session->controller.reset();
+      }
       session->clearPreedit();
+      if (event.type() == fcitx::EventType::InputContextFocusOut) session->focusLeft();
     } else {
+      dictationShortcut_.reset();
       session->controller.deactivate();
       SyncCapsLock(environment_, /*leaving=*/true);
     }
   }
 
   void activate(const fcitx::InputMethodEntry&, fcitx::InputContextEvent& event) override {
-    dictation_.turn(settings_.flag(Setting::kDictation), settings_.get(Setting::kSpeechModel));  // also after 恢復設定, which sets no config through setConfig
+    dictation_.turn(settings_.flag(Setting::kDictation));  // also after 恢復設定, which sets no config through setConfig
     Session* session = event.inputContext()->propertyFor(&factory_);
     Active active(session);
+    auto flags = event.inputContext()->capabilityFlags();
+    session->controller.setPersonalEnabled(!flags.test(fcitx::CapabilityFlag::Password) &&
+                                           !flags.test(fcitx::CapabilityFlag::Sensitive));
+    FieldKind kind = FieldKindOf(flags);
+    session->controller.setFieldKind(kind);
+    if (kind == FieldKind::kPassword) SyncCapsLock(environment_, /*leaving=*/true);
     session->controller.setApp(event.inputContext()->program());  // empty when the frontend cannot tell, as for some Wayland apps
-    session->controller.showMode();
+    if (event.type() == fcitx::EventType::InputContextFocusIn) session->focused();
+    else session->controller.showMode();
     if (keyboardVisible_) panel_.showKeyboard(*event.inputContext());
     if (unfocusedDictation_) {
       session->controller.insertDictation(*unfocusedDictation_);
@@ -1429,11 +1571,14 @@ class Engine : public fcitx::InputMethodEngineV2 {
     return desktop && std::strstr(desktop, "COSMIC") ? "fcitx-projectkey-symbolic" : "";
   }
 
-  std::string subMode(const fcitx::InputMethodEntry&, fcitx::InputContext&) override {
+  std::string subMode(const fcitx::InputMethodEntry&, fcitx::InputContext& ic) override {
+    Session* session = ic.propertyFor(&factory_);
+    if (session && session->controller.englishMode()) return "英";
     return ProjectKey::EnglishModeActive(environment_) ? "英" : ProjectKey::JapaneseModeActive(environment_) ? "日" : "中";
   }
-  std::string subModeLabelImpl(const fcitx::InputMethodEntry&, fcitx::InputContext&) override {
-    return ProjectKey::ModeLabel(environment_);
+  std::string subModeLabelImpl(const fcitx::InputMethodEntry&, fcitx::InputContext& ic) override {
+    Session* session = ic.propertyFor(&factory_);
+    return ProjectKey::ModeLabel(environment_, session && session->controller.fieldDirect());
   }
 
   const fcitx::Configuration* getConfig() const override { return &config_; }
@@ -1441,7 +1586,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
     config_.load(raw, true);
     fcitx::safeSaveAsIni(config_, kConfigPath);
     if (!settings_.flag(Setting::kEnglishMode)) environment_.englishMode = false;
-    dictation_.turn(settings_.flag(Setting::kDictation), settings_.get(Setting::kSpeechModel));  // the settings windows' toggle
+    dictation_.turn(settings_.flag(Setting::kDictation));  // the settings windows' toggle
     if (fcitx::InputContext* ic = instance_->mostRecentInputContext(); ic && instance_->inputMethodEngine(ic) == this) {
       ic->updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
     }
@@ -1449,16 +1594,235 @@ class Engine : public fcitx::InputMethodEngineV2 {
   void reloadConfig() override { fcitx::readAsIni(config_, kConfigPath); }
 
  private:
+  void loadConfig() {
+    fcitx::RawConfig raw;
+    fcitx::readAsIni(raw, kConfigPath);
+    config_.load(raw);
+    // Fcitx5 saves every option, so only Qwen3-ASR, not the default, tells a 語音模型 chosen before 依輸入模式自動選擇:
+    // it stays every mode's, chosen by hand, as KeepSpeechModel keeps it elsewhere.
+    if (const std::string* chosen = raw.valueByPath("SpeechModel"); chosen && *chosen == "Qwen3-ASR" && !raw.valueByPath("AutomaticSpeech")) {
+      config_.automaticSpeech.setValue(false);
+      for (auto* mode : {&config_.speechChinese, &config_.speechEnglish, &config_.speechJapanese}) mode->setValue(SpeechModelChoice::Qwen3ASR);
+      fcitx::safeSaveAsIni(config_, kConfigPath);
+    }
+    // 標點寬度 was the switch 半形標點, whose off is the default now.
+    if (const std::string* half = raw.valueByPath("HalfWidthPunctuation"); half && *half == "True") {
+      config_.halfWidthPunctuation.setValue(PunctuationWidth::Half);
+      fcitx::safeSaveAsIni(config_, kConfigPath);
+    }
+  }
+
+  void loadUserData() {
+    EnableStorage();
+    LearningFile::notifyFailure = [](const std::string&, const char* reason) {
+      static std::map<std::string, std::chrono::steady_clock::time_point> next;
+      auto now = std::chrono::steady_clock::now();
+      if (now < next[reason]) return;
+      next[reason] = now + std::chrono::minutes(5);
+      FCITX_ERROR() << "Project Key: " << reason;
+      fcitx::startProcess({"notify-send", "Project Key", Interface::Tr(reason)});
+    };
+    LearningFile::Migrate(SettingsRows::UserData());
+    environment_.userModel = NewUserModel();
+    // What the user typed, learned on this computer only.
+    if (std::filesystem::path data = SettingsRows::UserData(); !data.empty()) {
+      environment_.userChoicesPath = (data / "choices.txt").string();
+      environment_.personalPath = (data / "personal.txt").string();
+      environment_.userPhrasesPath = (data / "phrases.txt").string();  // edited from the settings windows
+    }
+    environment_.userChoices = std::make_shared<UserChoices>();
+    if (!environment_.userChoicesPath.empty()) environment_.userChoices->load(environment_.userChoicesPath);
+    environment_.personal = std::make_shared<PersonalModel>();
+    if (!environment_.personalPath.empty()) environment_.personal->load(environment_.personalPath);
+  }
+
+  void setUpEnvironment() {
+    environment_.settings = &settings_;
+    environment_.hintWindow = true;  // beside the candidate window, as on macOS and Windows (Session::showHint)
+    environment_.columnsSpannedBy = [this](const std::string& candidate) {
+      return gActive && gActive->ownPanel() ? panel_.span(candidate) : Span(candidate);
+    };
+    environment_.appTypesUnhandledKeys = true;  // a key the engine does not filter reaches the app
+    // The sentence reranks run in the background (Controller::refine), each result shown on the main loop, for the
+    // session that asked last: deliver() hands it to its controller only while that is the newest rerank of all.
+    refineDispatcher_.attach(&instance_->eventLoop());
+    environment_.refines->setPost([this] {
+      refineDispatcher_.schedule([this] {
+        fcitx::InputContext* ic = refining_.get();
+        if (!ic) return;  // its controller went with it, and dropped the rerank
+        Session* session = ic->propertyFor(&factory_);
+        // Only into a focused field. Leaving one resets its controller, which drops the rerank; one out of focus
+        // without that drops it here, so that it is neither left waiting to show nor sent unseen by an Enter later.
+        if (!ic->hasFocus()) return session->controller.dropRefine();
+        Active active(session);
+        environment_.refines->deliver();
+      });
+    });
+  }
+
+  void connectPanel() {
+    panel_.keyboardClicked = [this](const DesktopKeyboard::Click& click) { clickKeyboard(click); };
+    panel_.clicked = [this](fcitx::InputContext& ic, const Metrics::PanelHit& hit) {
+      Session* session = ic.propertyFor(&factory_);
+      Active active(session);
+      switch (hit.kind) {
+        case Metrics::PanelHit::kChevron:
+          session->controller.toggleGrid();
+          break;
+        case Metrics::PanelHit::kSymbolTab:
+          session->controller.clickSymbolTab(hit.index);
+          break;
+        case Metrics::PanelHit::kSymbolKey:
+          session->controller.clickSymbolSlot(hit.index);
+          break;
+        case Metrics::PanelHit::kSymbolPin:
+          session->controller.toggleSymbolPin();
+          break;
+        case Metrics::PanelHit::kSymbolClose:
+          session->controller.closeSymbolKeyboard();
+          break;
+        case Metrics::PanelHit::kSymbolActionTab:
+          session->controller.nextSymbolTab(false);
+          break;
+        case Metrics::PanelHit::kSymbolActionEnter:
+          session->controller.confirmSymbolSelection();
+          break;
+        default:
+          session->review.clickCandidate(hit.row, hit.index);
+          break;
+      }
+    };
+    panel_.scrolled = [this](fcitx::InputContext& ic, int rows) {
+      Session* session = ic.propertyFor(&factory_);
+      Active active(session);
+      session->controller.scrollCandidates(rows);
+    };
+  }
+
+  void clickKeyboard(const DesktopKeyboard::Click& click) {
+    auto* ic = instance_->mostRecentInputContext();
+    if (!keyboardVisible_ || !ic || !ic->hasFocus() || instance_->inputMethodEngine(ic) != this) return;
+    if (click.kind == DesktopKeyboard::Hit::kClose) {
+      runMenuCommand(MenuCommand::kOnScreenKeyboard, ic);
+      return;
+    }
+    Session* session = ic->propertyFor(&factory_);
+    Active active(session);
+    auto& controller = session->controller;
+    if (click.kind == DesktopKeyboard::Hit::kExpand) {
+      controller.toggleGrid();
+      return;
+    }
+    if (click.kind == DesktopKeyboard::Hit::kCandidate) {
+      session->review.clickCandidate(click.row, click.index);
+      return;
+    }
+    const OskTapResult& tap = *click.tap;
+    auto flags = ic->capabilityFlags();
+    controller.setPersonalEnabled(!flags.test(fcitx::CapabilityFlag::Password) &&
+                                  !flags.test(fcitx::CapabilityFlag::Sensitive));
+    controller.setFieldKind(FieldKindOf(flags));
+    if (tap.hasKeyEvent && session->review.handleKey(tap.keyEvent)) {
+      if (controller.refinePending()) controller.refine();
+    } else if (tap.hasKeyEvent && tap.keyEvent.key == Key::kBackspace) {
+      session->flushCommit();
+      fcitx::Key back(FcitxKey_BackSpace);
+      ic->forwardKey(back);
+      ic->forwardKey(back, true);
+    } else if (!tap.directText.empty()) {
+      if (controller.isComposing() || controller.reviewing()) controller.deactivate();
+      session->insertText(tap.directText);
+    }
+  }
+
+  void startUpdateChecks() {
+    // Not at once: Fcitx5 starts with the session, often before the network is up.
+    updateTimer_ = instance_->eventLoop().addTimeEvent(
+        CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + kFirstUpdateCheckUs, 0, [this](fcitx::EventSourceTime* timer, uint64_t) {
+          checkForUpdate();
+          timer->setNextInterval(std::chrono::duration_cast<std::chrono::microseconds>(kUpdateCheckInterval).count());
+          timer->setOneShot();
+          return true;
+        });
+  }
+
+  void watchKeys() {
+    // Fcitx5 takes Left Shift (AltTriggerKeys) to switch input methods before
+    // an engine sees it, and back only when Shift made the last switch, so from
+    // Project Key it went to English one way. While Project Key is on, Shift is
+    // always its own, for language switching or dictation or nothing.
+    // Give a configured Alt dictation key the same early access as Shift.
+    modifierWatcher_ = instance_->watchEvent(
+        fcitx::EventType::InputContextKeyEvent, fcitx::EventWatcherPhase::PreInputMethod, [this](fcitx::Event& e) {
+          auto& event = static_cast<fcitx::KeyEvent&>(e);
+          fcitx::KeySym sym = event.rawKey().sym();
+          const bool shift = sym == FcitxKey_Shift_L || sym == FcitxKey_Shift_R;
+          if ((!shift && sym != FcitxKey_Alt_L && sym != FcitxKey_Alt_R) ||
+              instance_->inputMethodEngine(event.inputContext()) != this) {
+            return;
+          }
+
+          Session* session = event.inputContext()->propertyFor(&factory_);
+          Active active(session);
+          auto flags = event.inputContext()->capabilityFlags();
+          session->controller.setPersonalEnabled(!flags.test(fcitx::CapabilityFlag::Password) &&
+                                                 !flags.test(fcitx::CapabilityFlag::Sensitive));
+          session->controller.setFieldKind(FieldKindOf(flags));
+          if (handleDictationKey(session->controller, event) || !shift)
+            return;
+          const auto mods = event.rawKey().states();
+          if (mods.test(fcitx::KeyState::Ctrl) || mods.test(fcitx::KeyState::Alt) || mods.test(fcitx::KeyState::Super))
+            session->controller.handleOtherModifier();
+          else
+            session->controller.handleShift(!event.isRelease(), sym == FcitxKey_Shift_R ? ShiftKey::kRight : ShiftKey::kLeft);
+          event.filter();  // the app still gets the key
+        });
+    caretWatcher_ = instance_->watchEvent(
+        fcitx::EventType::InputContextCursorRectChanged, fcitx::EventWatcherPhase::Default, [this](fcitx::Event& e) {
+          fcitx::InputContext* ic = static_cast<fcitx::InputContextEvent&>(e).inputContext();
+          if (instance_->inputMethodEngine(ic) == this) ic->propertyFor(&factory_)->caretMoved();
+        });
+  }
+
+  void watchSwitches() {
+    // Fcitx5 announces the input method switched to in its own panel, which its theme draws away from
+    // the caret on GNOME. Switching to or from Project Key where its window reaches, the announcement
+    // is taken out before that panel is drawn (Fcitx5 sets it after this phase, in the same dispatch,
+    // and draws later): the 中／英 badge shows Project Key (activate), and shows the text of any other.
+    switchWatcher_ = instance_->watchEvent(
+        fcitx::EventType::InputContextSwitchInputMethod, fcitx::EventWatcherPhase::PostInputMethod, [this](fcitx::Event& e) {
+          auto& event = static_cast<fcitx::InputContextSwitchInputMethodEvent&>(e);
+          fcitx::InputContext* ic = event.inputContext();
+          bool to = instance_->inputMethodEngine(ic) == this;
+          if ((!to && event.oldInputMethod() != SettingsRows::kInputMethod) || !panel_.shows(*ic)) return;
+          announcing_ = ic->watch();
+          leaving_ = !to;
+          announced_ = instance_->eventLoop().addDeferEvent([this](fcitx::EventSource*) {
+            announcing_.unwatch();
+            announced_.reset();
+            return true;
+          });
+        });
+    announcementWatcher_ = instance_->watchEvent(
+        fcitx::EventType::InputContextUpdateUI, fcitx::EventWatcherPhase::PreInputMethod, [this](fcitx::Event& e) {
+          auto& event = static_cast<fcitx::InputContextUpdateUIEvent&>(e);
+          fcitx::InputContext* ic = event.inputContext();
+          if (ic != announcing_.get() || event.component() != fcitx::UserInterfaceComponent::InputPanel) return;
+          announcing_.unwatch();
+          std::string text = TakeAnnouncement(ic->inputPanel());
+          if (leaving_ && !text.empty()) ic->propertyFor(&factory_)->showIndicator(text);
+        });
+  }
+
   bool handleDictationKey(Controller& controller, fcitx::KeyEvent& event) {
     if (!kDictates || !settings_.flag(Setting::kDictation)) return false;
     using Action = DictationShortcut::Action;
     auto action = dictationShortcut_.update(*config_.dictationKey, event.rawKey(), event.key(), event.isRelease());
     if (action == Action::Pass) return false;
-    if (action == Action::Press) {
-      if (dictation_.loaded()) controller.dictationKey(true);
-      else controller.dictationUnavailable(dictation_.loading());
-    } else if (action == Action::Release && dictation_.loaded()) {
-      controller.dictationKey(false);
+    if (action == Action::Press && environment_.dictation.phase == DictationState::kIdle && dictation_.choose().model < 0) {
+      controller.dictationUnavailable(false);
+    } else if (action == Action::Press || action == Action::Release) {
+      controller.dictationKey(action == Action::Press);
     }
     event.filterAndAccept();
     return true;
@@ -1472,7 +1836,9 @@ class Engine : public fcitx::InputMethodEngineV2 {
     Interface::selection = Interface::Read();
     checkAction_.setShortText(Interface::Tr("檢查 Project Key 安裝"));
     std::string release = settings_.flag(Setting::kCheckForUpdates) ? newerRelease_ : "";
-    for (const MenuItem& item : InputMenu(SwitchesScript(settings_), WritesSimplified(environment_), environment_.fullWidth, release, settings_.flag(Setting::kFullWidthToggle), panel_.shows(*ic), keyboardVisible_)) {
+    for (const MenuItem& item : InputMenu(SwitchesScript(settings_), WritesSimplified(environment_), environment_.fullWidth, release,
+                                          settings_.flag(Setting::kFullWidthToggle), panel_.shows(*ic), keyboardVisible_,
+                                          GameState::kNotOffered, settings_.flag(Setting::kOcr))) {
       auto [at, made] = menuActions_.try_emplace(item.command);
       fcitx::SimpleAction& action = at->second;
       if (made) {
@@ -1525,6 +1891,10 @@ class Engine : public fcitx::InputMethodEngineV2 {
         }
         syncMenu(ic);
         return;
+      case MenuCommand::kOcr:
+        launchOcr(ic);
+        return;
+      case MenuCommand::kGameMode:  // not offered here yet
       case MenuCommand::kSeparator:
         return;
     }
@@ -1541,6 +1911,79 @@ class Engine : public fcitx::InputMethodEngineV2 {
   }
   void reloadAdvanced() {
     dictation_.reload();
+  }
+  void launchOcr(fcitx::InputContext* ic) {
+#ifdef PROJECTKEY_OCR_HELPER
+    if (!settings_.flag(Setting::kOcr)) return;
+    if (ic && (ic->capabilityFlags().test(fcitx::CapabilityFlag::Password) ||
+               ic->capabilityFlags().test(fcitx::CapabilityFlag::Sensitive))) {
+      return;
+    }
+    if (access(PROJECTKEY_OCR_HELPER, X_OK) != 0) return;
+    auto target = ic ? ic->watch() : fcitx::TrackableObjectReference<fcitx::InputContext>();
+    uint64_t generation = ++ocrGeneration_;
+    std::string action = std::to_string(settings_.get(Setting::kOcrAction));
+    std::string keepBreaks = std::to_string(settings_.get(Setting::kOcrKeepLineBreaks));
+    std::string qr = std::to_string(settings_.get(Setting::kOcrQrCode));
+    std::string engine = std::to_string(settings_.get(Setting::kOcrEngine));
+    uint32_t accent = Metrics::Colors::ThemeOf(settings_.get(Setting::kThemeColor), Metrics::Colors::kNoColor,
+                                               static_cast<uint32_t>(settings_.get(Setting::kCustomThemeColor)))
+                          .accent;
+    char hex[16];
+    std::snprintf(hex, sizeof(hex), "%06x", accent & 0xFFFFFFu);
+    std::string accentStr(hex);
+    std::thread([this, target, generation, action, keepBreaks, qr, engine, accentStr]() mutable {
+      int outPipe[2]{-1, -1};
+      if (pipe2(outPipe, O_CLOEXEC) != 0) return;
+      posix_spawn_file_actions_t actions;
+      posix_spawn_file_actions_init(&actions);
+      posix_spawn_file_actions_adddup2(&actions, outPipe[1], STDOUT_FILENO);
+      char program[] = PROJECTKEY_OCR_HELPER;
+      char flagAction[] = "--action";
+      char flagKeepBreaks[] = "--keep-breaks";
+      char flagQr[] = "--qr";
+      char flagEngine[] = "--engine";
+      char flagAccent[] = "--accent";
+      char* argv[] = {program,       flagAction, action.data(), flagKeepBreaks, keepBreaks.data(), flagQr,
+                      qr.data(),     flagEngine, engine.data(), flagAccent,     accentStr.data(),  nullptr};
+      pid_t pid = -1;
+      int spawned = posix_spawn(&pid, program, &actions, nullptr, argv, environ);
+      posix_spawn_file_actions_destroy(&actions);
+      close(outPipe[1]);
+      if (spawned != 0) {
+        close(outPipe[0]);
+        return;
+      }
+      FILE* stream = fdopen(outPipe[0], "rb");
+      if (!stream) {
+        close(outPipe[0]);
+        int status = 0;
+        waitpid(pid, &status, 0);
+        return;
+      }
+      uint8_t hdr[4]{};
+      while (std::fread(hdr, 1, sizeof(hdr), stream) == sizeof(hdr)) {
+        uint32_t len = static_cast<uint32_t>(hdr[0]) | (static_cast<uint32_t>(hdr[1]) << 8) |
+                       (static_cast<uint32_t>(hdr[2]) << 16) | (static_cast<uint32_t>(hdr[3]) << 24);
+        if (len == 0 || len > (1u << 20)) break;
+        std::string text(len, '\0');
+        if (std::fread(text.data(), 1, len, stream) != len) break;
+        refineDispatcher_.schedule([this, target, generation, text = std::move(text)]() {
+          if (generation != ocrGeneration_ || !settings_.flag(Setting::kOcr)) return;
+          fcitx::InputContext* ctx = target.get();
+          if (ctx && ctx->hasFocus() && !ctx->capabilityFlags().test(fcitx::CapabilityFlag::Password) &&
+              !ctx->capabilityFlags().test(fcitx::CapabilityFlag::Sensitive)) {
+            ctx->commitString(text);
+          }
+        });
+      }
+      std::fclose(stream);
+      int status = 0;
+      waitpid(pid, &status, 0);
+    }).detach();
+#else
+    (void)ic;
+#endif
   }
   // A step of dictation (Client::dictate), from the session of ic. While recording, the session that
   // has the focus (or else the one it started in) gets the microphone's level to draw.
@@ -1562,6 +2005,15 @@ class Engine : public fcitx::InputMethodEngineV2 {
             Active active(session);
             session->controller.dictationTick(dictation_.level());
           }
+          // Only where the focus is: marked text elsewhere is the app's to lose.
+          if (Session* session = dictationSession(/*focused=*/true); session && session->controller.previewsDictation()) {
+            dictation_.preview([this](const std::string& text) {
+              Session* session = dictationSession(/*focused=*/true);
+              if (!session) return;
+              Active active(session);
+              session->controller.previewDictation(text);
+            });
+          }
           DictationState::Phase phase = environment_.dictation.phase;
           if (phase == DictationState::kHolding || phase == DictationState::kHandsFree) {
             timer->setNextInterval(kDictationTickUs);
@@ -1573,17 +2025,18 @@ class Engine : public fcitx::InputMethodEngineV2 {
       }
       case DictationStep::kTranscribe:
         if (dictationTimer_) dictationTimer_->setEnabled(false);
-        dictation_.transcribe(DictationWords(environment_), [this](const std::string& text) {
+        dictation_.transcribe([this](const std::optional<std::string>& text) {
           // Wayland's input method drops what is committed to a field without the focus: there it
           // waits for one of Project Key's to have it. Elsewhere it goes where it was said.
           fcitx::InputContext* said = dictating_.get();
           bool dropsUnfocused = said && std::string_view(said->frontend()).starts_with("wayland");  // wayland, wayland_v2
           if (Session* session = dictationSession(dropsUnfocused)) {
             Active active(session);
-            session->controller.insertDictation(text);
+            if (text) session->controller.insertDictation(*text);
+            else session->controller.dictationFailed();
             return;
           }
-          if (!text.empty()) unfocusedDictation_ = text;
+          if (text && !text->empty()) unfocusedDictation_ = *text;
           environment_.dictation = {};
           panel_.hideBadge();
         });
@@ -1648,7 +2101,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
   Environment environment_;
   Session::Dictate dictate_ = [this](DictationStep step, fcitx::InputContext& ic) { return dictate(step, ic); };  // before factory_, whose sessions hold a ref to it
   fcitx::FactoryFor<Session> factory_;
-  std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>> shiftWatcher_, caretWatcher_, switchWatcher_, announcementWatcher_;
+  std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>> modifierWatcher_, caretWatcher_, switchWatcher_, announcementWatcher_;
   fcitx::TrackableObjectReference<fcitx::InputContext> announcing_;  // switched to or from Project Key, until Fcitx5 announces it
   bool leaving_ = false;                        // from it
   std::unique_ptr<fcitx::EventSource> announced_;
@@ -1658,11 +2111,12 @@ class Engine : public fcitx::InputMethodEngineV2 {
   bool shownFullWidth_ = false;  // what the menu's 全形 shows
   std::string newerRelease_;  // the version the menu offers to update to, once found
   std::unique_ptr<fcitx::EventSourceTime> updateTimer_;
-  Dictation dictation_{instance_->eventLoop()};
+  Dictation dictation_{instance_->eventLoop(), environment_};
   DictationShortcut dictationShortcut_;
   fcitx::TrackableObjectReference<fcitx::InputContext> dictating_;  // where the recording started
   std::optional<std::string> unfocusedDictation_;  // said while no field of Project Key's had the focus
   std::unique_ptr<fcitx::EventSourceTime> dictationTimer_;  // while recording
+  uint64_t ocrGeneration_ = 0;
   UpdateCheck updates_{instance_->eventLoop()};
   SettingsObject settingsObject_{environment_, config_, [this] { reloadAdvanced(); }, [this] {
     Interface::selection = Interface::Read();

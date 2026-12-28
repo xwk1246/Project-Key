@@ -12,8 +12,18 @@
 namespace ProjectKey {
 
 inline std::string Lowercase(std::string s) {
-  for (char& c : s) {
-    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  for (size_t i = 0; i < s.size(); i++) {
+    unsigned char c = static_cast<unsigned char>(s[i]);
+    if (c >= 'A' && c <= 'Z') {
+      s[i] = static_cast<char>(c - 'A' + 'a');
+    } else if (c == 0xC3 && i + 1 < s.size()) {
+      // UTF-8 Latin-1 uppercase (U+00C0..U+00D6, U+00D8..U+00DE), including German Ä Ö Ü.
+      unsigned char next = static_cast<unsigned char>(s[i + 1]);
+      if ((next >= 0x80 && next <= 0x96) || (next >= 0x98 && next <= 0x9E)) {
+        s[i + 1] = static_cast<char>(next + 0x20);
+      }
+      i++;
+    }
   }
   return s;
 }
@@ -21,6 +31,13 @@ inline std::string Lowercase(std::string s) {
 // The single ASCII character a key types, or 0.
 inline char SingleCharacter(const KeyEvent& event) {
   return event.characters.size() == 1 && static_cast<unsigned char>(event.characters[0]) < 128 ? event.characters[0] : 0;
+}
+
+// Whether text outside ASCII is a character, unlike a function key's, which macOS names in Unicode's private use area.
+inline bool IsTypedCharacter(const std::string& text) {
+  size_t i = 0;
+  char32_t cp = text.empty() ? 0 : NextCodePoint(text, i);
+  return cp >= 0xa0 && (cp < 0xe000 || cp > 0xf8ff);
 }
 
 // The keys at the end of `run` that are whole Zhuyin syllables, and how many spaces follow them; empty when none are.
@@ -48,7 +65,7 @@ inline std::string FullWidth(char c) {
   return {static_cast<char>(0xe0 | cp >> 12), static_cast<char>(0x80 | (cp >> 6 & 0x3f)), static_cast<char>(0x80 | (cp & 0x3f))};
 }
 
-// 半形標點's form of a mark: the ASCII of U+FF01 to U+FF5E, and . for 。; empty for one without (「 、 —).
+// The half-width form of a mark: the ASCII of U+FF01 to U+FF5E, and . for 。; empty for one without (「 、 —).
 inline std::string HalfWidthPunctuation(const std::string& mark) {
   if (mark == "\xe3\x80\x82") return ".";  // 。
   if (mark.size() != 3 || static_cast<unsigned char>(mark[0]) != 0xef) return "";
